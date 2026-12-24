@@ -230,6 +230,116 @@ class ArchiveIntegration(unittest.TestCase):
         self.assertEqual(av.search_notes("第二版")[0]["tool"], "主题页")
         self.assertIn("第二版", av.resume("synfit"))
 
+    def test_topic_updates_flag_lost_content_and_keep_user_words(self):
+        page = "主题: 买车\n别名: 选车\n一句话: 在比较新车和二手车\n适用: 看车, 算预算\n相关主题: 预算\n\n## 现状\n看车中\n\n## 已确认的事实\n- 2026-01-02 用户确认：预算上限两万美元\n- 保修期三年\n\n## 下一步\n试驾\n\n## 我的补充\n我其实怕开长途\n\n## 来源\n- transcripts/codex/没有.md：#m-1\n"
+        said = av.save_topic(page, "codex", 0)["message"]
+        self.assertIn("1 条事实或决定没写日期", said)
+        self.assertIn("来源文件不存在：transcripts/codex/没有.md", said)
+        self.assertIn("相关主题还没有页面：预算", said)
+        self.assertNotIn("找不到了", said)
+        for bad in [page.replace("我其实怕开长途", "用户怕开长途"), page.replace("## 我的补充\n我其实怕开长途\n", "")]:
+            with self.assertRaisesRegex(ValueError, "我的补充"):
+                av.save_topic(bad, "claude-code", 1)
+        self.assertEqual(av.load_topics()[0]["version"], 1)
+        shorter = page.replace("- 保修期三年\n", "").replace("上限两万美元", "上限是两万美元").replace("一句话: 在比较新车和二手车\n", "")
+        said = av.save_topic(shorter, "claude-code", 1, "去掉保修")["message"]
+        self.assertIn("旧版有 1 条内容", said)
+        self.assertIn("保修期三年", said)
+        self.assertEqual(av.load_topics()[0]["summary"], "在比较新车和二手车")
+        log = (self.vault / "knowledge/topics/更新记录.md").read_text()
+        self.assertIn("codex · 买车 · 版本 1 · 新建", log)
+        self.assertIn("claude-code · 买车 · 版本 2 · 去掉保修", log)
+        long = "主题: 预算\n一句话: 钱\n\n## 现状\n" + "很长" * 5000 + "\n\n## 下一步\n无\n"
+        self.assertIn("页面太长", av.save_topic(long, "codex", 0)["message"])
+        self.assertEqual({t["name"] for t in av.load_topics()}, {"买车", "预算"})
+        text = av.resume("预算")
+        self.assertIn("相关主题：买车", text)  # linked back
+        self.assertIn("必须先打开", text)
+        av.save_note("---\n主题: 选车\n标题: 试驾之后\n---\n\n新想法")
+        with unittest.mock.patch.object(av, "load_notes", return_value=[{**n, "saved": "2999-01-01 00:00"} for n in av.load_notes()]):
+            self.assertIn("还没合并进来，最新一份：试驾之后", av.check_topics())
+        av.save_note("---\n主题: 旅行\n标题: 去哪\n---\n\n海边")
+        self.assertIn("还没有主题页：旅行", av.check_topics())
+
+    def say(self, name, *texts, when="2026-01-05T00:00:00Z", cwd="/project/x"):
+        self.jsonl(self.claude / f"projects/test/{name}.jsonl", [{"type": "user", "sessionId": name, "cwd": cwd, "timestamp": when, "message": {"role": "user", "content": t}} for t in texts])
+
+    def test_rules_need_the_users_own_words_and_reach_every_agent(self):
+        self.say("r", "以后回答都用中文，不要用术语", "价格要写人民币", "不用再管人民币了")
+        (self.claude / "projects/test/r/subagents").mkdir(parents=True)
+        self.jsonl(self.claude / "projects/test/r/subagents/s.jsonl", [{"type": "user", "sessionId": "r", "message": {"role": "user", "content": "子任务里 AI 写的要求"}}])
+        # Not collected yet: learn picks up what was just said.
+        self.assertIn("R1", av.learn("回答用中文，少用术语", "以后回答都用中文", "codex", wrong="满是英文缩写")["message"])
+        for said in ["用户从没说过这句话", "子任务里 AI 写的要求", "中文"]:
+            with self.assertRaisesRegex(ValueError, "没有保存"):
+                av.learn("另一条完全不同的规则", said, "codex")
+        with self.assertRaisesRegex(ValueError, "很像的规则 R1"):
+            av.learn("回答用中文，少用术语。", "不要用术语", "claude-code")
+        start = self.vault / "START-HERE.md"
+        self.assertIn("R1 回答用中文", start.read_text())
+        self.assertIn("满是英文缩写", start.read_text())
+        av.learn("回答只用平实的中文", "以后回答都用中文，不要用术语", "claude-code", replace="R1")
+        self.assertNotIn("R1 回答用中文", start.read_text())
+        self.assertIn("2026", av.load_rules()[0]["retired"])
+        av.save_topic("主题: 买车\n\n## 现状\n无\n\n## 下一步\n无", "codex", 0)
+        with self.assertRaisesRegex(ValueError, "没有主题"):
+            av.learn("价格写人民币", "价格要写人民币", "codex", topic="旅行")
+        av.learn("价格写人民币", "价格要写人民币", "codex", topic="买车")
+        self.assertNotIn("价格写人民币", start.read_text())
+        self.assertIn("价格写人民币", av.resume("买车"))
+        with self.assertRaisesRegex(ValueError, "找不到"):
+            av.forget_rule("R3", "用户没说要停用")
+        av.forget_rule("R3", "不用再管人民币了")
+        self.assertNotIn("价格写人民币", av.resume("买车"))
+        self.assertIn("已停用", (self.vault / "knowledge/我的规则.md").read_text())
+        with unittest.mock.patch.object(av, "RULES_LIMIT", 5):
+            self.assertIn("还有 1 条没有显示", "\n".join(av.rule_section()))
+
+    def test_pages_are_checked_against_what_was_really_said(self):
+        self.say("q", "预算最多两万美元，不能再高了")
+        av.collect(auto_backup=False)
+        source = next(self.vault.glob("transcripts/claude-code/*.md")).relative_to(self.vault).as_posix()
+        page = "主题: 买车\n一句话: 看车\n\n## 现状\n「预算最多两万美元……不能再高了」「我想要一辆红色的跑车」\n\n## 下一步\n无\n\n## 来源\n- " + source + "：#m-1 预算，#m-99 不存在\n"
+        said = av.save_topic(page, "codex", 0)["message"]
+        self.assertIn("找不到，请核对或去掉引号：「我想要一辆红色的跑车」", said)
+        self.assertNotIn("「预算最多", said)
+        self.assertIn("#m-99", said)
+        self.assertNotIn("#m-1\n", said + "\n")
+
+    def test_pending_lists_only_what_is_new(self):
+        self.say("old", "买车第一句", "买车第二句", "买车第三句", when="2026-01-05T00:00:00Z")
+        self.say("trip", "去海边玩几天", "订哪家酒店", "机票贵不贵", when="2026-01-05T00:00:00Z")
+        self.say("tiny", "几点了", when="2026-01-05T00:00:00Z")
+        av.collect(auto_backup=False)
+        text = av.pending(days=100000)
+        self.assertIn("买车第一句", text)
+        self.assertIn("去海边玩几天", text)
+        self.assertNotIn("几点了", text)
+        av.save_topic("主题: 买车\n\n## 现状\n无\n\n## 下一步\n无", "codex", 0)
+        self.assertNotIn("买车第一句", av.pending(days=100000))
+        self.say("new", "买车又有新想法", when="2999-01-01T00:00:00Z")
+        av.collect(auto_backup=False)
+        self.assertIn("用户新说了 1 句，从 #m-1 开始", av.pending(days=100000))
+
+    def test_search_takes_several_words_and_puts_people_before_tools(self):
+        self.jsonl(self.claude / "projects/test/m.jsonl", [
+            {"type": "user", "sessionId": "m", "timestamp": "2026-01-01", "message": {"role": "user", "content": "外置硬盘每个季度备份"}},
+            {"type": "user", "sessionId": "m", "timestamp": "2026-02-01", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "content": "季度 外置 工具输出 AKIA" + "A" * 16}]}}])
+        av.collect(auto_backup=False)
+        rows = av.search("季度 外置")
+        self.assertEqual([r["role"] for r in rows], ["user", "tool"])
+        self.assertNotIn("AKIA", rows[1]["excerpt"])
+        self.assertEqual(av.search("季度 不存在"), [])
+        self.assertEqual(av.search("  "), [])
+
+    def test_similar_wording_finds_the_right_page(self):
+        av.save_topic("主题: 训记\n一句话: 健身数据导入\n适用: 看训练变化\n\n## 现状\n无\n\n## 下一步\n无", "codex", 0)
+        av.save_topic("主题: 买车\n别名: 看训练变化\n\n## 现状\n无\n\n## 下一步\n无", "codex", 0)
+        topics = av.load_topics()
+        self.assertEqual(av.find_topics("健身的数据", topics)[0]["name"], "训记")
+        self.assertEqual(av.find_topics("天气预报", topics), [])
+        self.assertIn("会先找到别的主题页", av.check_topics())
+
     def test_resume_crosses_agents_accounts_and_folders(self):
         self.seed()
         self.jsonl(self.codex / "sessions/b.jsonl", [
