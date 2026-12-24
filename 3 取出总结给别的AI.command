@@ -5,6 +5,7 @@ agentvault_python=/opt/homebrew/opt/python@3.13/bin/python3.13
 if [[ ! -x "$agentvault_python" ]]; then
   agentvault_python="$(command -v python3)"
 fi
+[[ -f "knowledge/topics/目录.md" ]] && cat "knowledge/topics/目录.md"
 cat "对话总结/目录.md"
 printf "\n输入主题或关键词："
 read -r agentvault_query

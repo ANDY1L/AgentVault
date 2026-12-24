@@ -5,6 +5,7 @@ import sqlite3
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 
 SCRIPT = Path(__file__).resolve().parents[1] / "agentvault.py"
 spec = importlib.util.spec_from_file_location("agentvault", SCRIPT)
@@ -208,6 +209,77 @@ class ArchiveIntegration(unittest.TestCase):
         self.assertIn("没有可以清理", av.clean_preview())
         self.assertIn(h[4], shas())  # source deleted, archive kept
         self.assertEqual(av.verify()["result"], "ok")
+
+    def test_topics_are_shared_without_lost_updates(self):
+        page = "---\n主题: 训记\n别名: 健身, SynFit\n---\n\n## 现状\n第一版\n\n## 下一步\n补体重\n"
+        path = Path(av.save_topic(page, "codex", 0)["path"])
+        with self.assertRaisesRegex(ValueError, "现在是版本 1"):
+            av.save_topic(page.replace("第一版", "没读过旧版"), "claude-code", 0)
+        self.assertIn("第一版", path.read_text())
+        av.save_topic(page.replace("第一版", "第二版").replace("别名: 健身, SynFit\n", ""), "claude-code", 1)
+        topic = av.load_topics()[0]
+        self.assertEqual((topic["version"], topic["by"], topic["aliases"]), (2, "claude-code", ["健身", "SynFit"]))
+        history = list((self.vault / "knowledge/topics/历史版本").glob("*.md"))
+        self.assertEqual(len(history), 1)
+        self.assertIn("第一版", history[0].read_text())
+        for bad in ["没有开头", "---\n主题: 甲\n---\n## 现状\n缺小节", page.replace("训记", "乙").replace("第一版", "AKIA" + "A" * 16), page.replace("主题: 训记", "主题: 健身")]:
+            with self.assertRaises(ValueError):
+                av.save_topic(bad, "codex", 0)
+        self.assertEqual(len(av.load_topics()), 1)
+        self.assertIn("第二版", av.recall_notes("健身")[0])
+        self.assertEqual(av.search_notes("第二版")[0]["tool"], "主题页")
+        self.assertIn("第二版", av.resume("synfit"))
+
+    def test_resume_crosses_agents_accounts_and_folders(self):
+        self.seed()
+        self.jsonl(self.codex / "sessions/b.jsonl", [
+            {"type": "session_meta", "payload": {"id": "session-b", "cwd": "/other/folder", "creator_account_id": "second-account"}},
+            {"type": "response_item", "timestamp": "2026-01-03", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "继续本地存储的事"}]}},
+            {"type": "response_item", "timestamp": "2026-01-03", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "接力答复"}]}}])
+        self.assertEqual(av.refresh_for_resume(), "")
+        text = av.resume("本地存储")
+        self.assertIn("claude-code", text)
+        self.assertIn("接力答复", text)
+        self.assertLess(text.index("接力答复"), text.index("已经完成测试"))
+        self.assertIn("已经完成测试", av.resume("", cwd="/project/b"))
+        self.assertIn("没有找到", av.resume("不存在的事"))
+        self.jsonl(self.claude / "projects/test/d.jsonl", [
+            {"type": "custom-title", "customTitle": "-", "sessionId": "claude-d"},
+            {"type": "user", "sessionId": "claude-d", "cwd": "/project/d", "timestamp": "2026-01-01", "message": {"role": "user", "content": "跑一轮投递"}},
+            {"type": "user", "sessionId": "claude-d", "timestamp": "2026-01-01", "message": {"role": "user", "content": "继续"}}])
+        av.collect(auto_backup=False)
+        text = av.resume("投递")
+        self.assertIn("claude-code · 跑一轮投递", text)
+        self.assertNotIn("> 继续", text)
+        self.assertIn("--version 0", text)
+        with unittest.mock.patch.dict(av.os.environ, {"CODEX_THREAD_ID": "session-b"}):
+            self.assertNotIn("接力答复", av.resume("本地存储"))
+        av.save_topic("主题: 存储\n\n## 现状\n甲\n\n## 下一步\n乙", "codex", 0)
+        start = (self.vault / "START-HERE.md").read_text()
+        self.assertIn("resume '关键词'", start)
+        self.assertIn("[存储]", start)
+
+    def test_resume_survives_failed_refresh(self):
+        self.seed()
+        av.collect(auto_backup=False)
+        av.write_json(self.vault / "index/status.json", {"finished_at": "2026-01-01T00:00:00+00:00"})
+        with unittest.mock.patch.object(av, "collect", side_effect=PermissionError("只读")):
+            self.assertIn("可能不是最新", av.refresh_for_resume())
+        self.assertIn("已经完成测试", av.resume("本地存储"))
+
+    def test_update_guidance_touches_only_its_own_section(self):
+        mine = self.claude / "CLAUDE.md"
+        mine.write_text("# 我的规则\n\n<!-- AGENTVAULT:BEGIN -->\n旧\n<!-- AGENTVAULT:END -->\n\n别动这里\n")
+        av.update_guidance(av.config())
+        once = mine.read_text()
+        self.assertIn("# 我的规则", once)
+        self.assertIn("别动这里", once)
+        self.assertIn("resume '关键词'", once)
+        self.assertNotIn("旧\n", once)
+        av.update_guidance(av.config())
+        self.assertEqual(mine.read_text(), once)
+        self.assertIn("交接", (self.codex / "AGENTS.md").read_text())
+        self.assertEqual(len(list((self.vault / "config/original-guidance").glob("*.md"))), 1)
 
     def test_databases_daily_and_quiet_runs(self):
         self.seed()
