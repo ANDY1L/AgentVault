@@ -137,6 +137,36 @@ class ArchiveIntegration(unittest.TestCase):
         self.assertIn("总结存档", (self.vault / "START-HERE.md").read_text())
         self.assertEqual(len(av.load_notes()), 1)
 
+    def test_same_topic_keeps_every_chat_and_groups_by_category(self):
+        def note(topic, body, category=""):
+            head = f"类别: {category}\n" if category else ""
+            return Path(av.save_note(f"---\n主题: {topic}\n{head}标题: 同一个标题\n---\n\n## 一句话\n{body}")["path"])
+        paths = [note("邮箱", "清理收件箱"), note("邮箱", "回顾两年"), note("整理邮箱", "学校邮箱"), note("买车", "看二手车", "消费")]
+        self.assertEqual(len(set(paths)), 4)
+        before = [p.read_bytes() for p in paths]
+        index = self.vault / "对话总结/目录.md"
+        self.assertIn("### 邮箱（2 份）", index.read_text())
+        self.assertIn("## 消费", index.read_text())
+        av.classify("邮箱", "整理")
+        av.classify("整理邮箱", under="邮箱")
+        text = index.read_text()
+        self.assertIn("## 整理\n\n### 邮箱（3 份）", text)
+        self.assertNotIn("还没归类", text)
+        for body in ["清理收件箱", "回顾两年", "学校邮箱"]:
+            self.assertIn(body, text)
+            self.assertIn(body, av.recall_notes("整理")[0])
+        self.assertIn("学校邮箱", av.recall_notes("邮箱")[0])
+        self.assertIn("整理（邮箱）", (lambda p: (p.write_text("提示"), av.note_prompt())[1])(self.vault / "对话总结/总结提示词.md"))
+        note("整理邮箱", "以后新存的也归到一起")
+        self.assertIn("### 邮箱（4 份）", index.read_text())
+        av.classify("邮箱", under="买车")
+        self.assertIn("### 买车（5 份）", index.read_text())
+        av.classify("邮箱", under="邮箱")
+        self.assertIn("### 邮箱（2 份）", index.read_text())
+        self.assertEqual([p.read_bytes() for p in paths], before)
+        with self.assertRaisesRegex(ValueError, "没有叫"):
+            av.classify("不存在", "整理")
+
     def test_notes_tolerate_real_world_answers(self):
         variants = [
             "好的，这是总结：\n\n````markdown\n---\n主题: 买车\n标题: A\n---\n\n## 正文\n一\n````\n\n还需要什么？",

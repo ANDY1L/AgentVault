@@ -661,7 +661,7 @@ def generate_start(conn):
     for s in sessions:
         title = readable_title(conn, s).replace("[", "(").replace("]", ")").replace("\n", " ")
         lines.append(f"- [{s['updated']} · {s['tool']} · {title}]({quote(s['transcript'],safe='/.-_')})")
-    lines.extend(["", "## 存入对话总结", "", "用户说“总结存档”时：按[总结提示词](对话总结/总结提示词.md)的格式总结当前对话，写到临时文件，再运行下面的命令存入，成功后删除临时文件。主题尽量沿用目录里已有的名字。不要直接改别人写的总结；有新进展就另存一份。", "", "用户要求合并某个主题时：读完该主题的全部总结和相关聊天原文，用同一主题名另存一份，标题写“主题总览”，注明依据了哪些文件，保留原来的总结。", "", "```sh", f"{script} save-note --file '临时文件.md'", "```"])
+    lines.extend(["", "## 存入对话总结", "", "用户说“总结存档”时：按[总结提示词](对话总结/总结提示词.md)的格式总结当前对话，写到临时文件，再运行下面的命令存入，成功后删除临时文件。主题尽量沿用目录里已有的名字。不要直接改别人写的总结；有新进展就另存一份。", "", "用户要求合并某个主题时：读完该主题的全部总结和相关聊天原文，用同一主题名另存一份，标题写“主题总览”，注明依据了哪些文件，保留原来的总结。", "", "```sh", f"{script} save-note --file '临时文件.md'", "```", "", "用户说“归类总结”时：读对话总结目录，必要时打开总结全文，不要只看标题。把打算分的类别、打算合并的主题告诉用户，用户同意后再运行。只有确实是同一件事才合并；拿不准就只放在同一类别。这条命令只改归类，不改、不删任何总结；`--as` 写主题自己的名字可以撤销合并。", "", "```sh", f"{script} classify --topic '主题名' --category '类别'", f"{script} classify --topic '主题名' --as '合并到的主题名'", "```"])
     lines.extend(["", "## 清理旧版本", "", "用户说“清理知识库”时：先运行下面的命令，它只预览，不删除。把结果告诉用户，**用户在聊天里明确确认后**，才加上 `--confirm 确认码` 再运行。不要用其他方式删除 `raw/` 里的文件。", "", "```sh", f"{script} clean", "```"])
     lines.extend(["", "## 搜索", "", "在终端运行：", "", "```sh", f"{shlex_quote(sys.executable)} {shlex_quote(str(VAULT / 'app/agentvault.py'))} search '关键词'", "```", "", "搜索支持中文子串，结果含会话路径和消息编号。索引可以从原始快照重建。", ""])
     atomic(VAULT / "START-HERE.md", "\n".join(lines))
@@ -980,7 +980,7 @@ NOTES = "对话总结"
 NOTE_RESERVED = {"目录.md", "总结提示词.md"}
 
 
-NOTE_FIELD = re.compile(r"^[\s>#*_-]*(主题|标题|来源|对话日期|状态|关键词|存入时间)[*_\s]*[:：][*_]*\s*(.*?)[*_\s]*$")
+NOTE_FIELD = re.compile(r"^[\s>#*_-]*(主题|类别|标题|来源|对话日期|状态|关键词|存入时间)[*_\s]*[:：][*_]*\s*(.*?)[*_\s]*$")
 
 
 @contextlib.contextmanager
@@ -1020,8 +1020,18 @@ def parse_note(text):
     return fields, "\n".join(lines[end:]).strip()
 
 
+GROUPS = NOTES + "/归类.json"
+UNSORTED = "还没归类"
+
+
+def load_groups():
+    """Only grouping lives here: {"类别": {topic: category}, "合并": {topic: topic shown instead}}."""
+    data = read_json(VAULT / GROUPS, {})
+    return {k: dict(data.get(k) or {}) for k in ["类别", "合并"]}
+
+
 def load_notes(problems=None):
-    notes = []
+    notes, groups = [], load_groups()
     for p in sorted((VAULT / NOTES).glob("*.md")):
         if p.name in NOTE_RESERVED or p.is_symlink() or not p.is_file():
             continue
@@ -1034,8 +1044,56 @@ def load_notes(problems=None):
             continue
         fields, body = parse_note(raw)
         saved = fields.get("存入时间") or dt.datetime.fromtimestamp(modified).strftime("%Y-%m-%d %H:%M")
-        notes.append({"path": p, "raw": raw, "fields": fields, "body": body, "saved": saved, "topic": fields.get("主题") or "未分类", "title": fields.get("标题") or p.stem})
-    return sorted(notes, key=lambda n: n["saved"], reverse=True)
+        notes.append({"path": p, "raw": raw, "fields": fields, "body": body, "saved": saved, "topic": groups["合并"].get(fields.get("主题"), fields.get("主题")) or "未分类", "title": fields.get("标题") or p.stem})
+    notes.sort(key=lambda n: n["saved"], reverse=True)
+    written = {}
+    for n in notes:
+        if (name := n["fields"].get("类别", "")) and not name.startswith(("（", "(")):
+            written.setdefault(n["topic"], name)
+    for n in notes:
+        n["category"] = groups["类别"].get(n["topic"]) or written.get(n["topic"]) or UNSORTED
+    return notes
+
+
+def by_category(notes):
+    """{category: {topic: notes}}, newest first, with the unsorted ones last."""
+    result = {}
+    for n in sorted(notes, key=lambda n: n["category"] == UNSORTED):
+        result.setdefault(n["category"], {}).setdefault(n["topic"], []).append(n)
+    return result
+
+
+def note_gist(body):
+    """First paragraph under the opening heading, so two chats on one topic can be told apart."""
+    m = re.search(r"^##\s*一句话[^\n]*\n+([^\n#][^\n]*)", body, re.M)
+    return clip(m.group(1), 120) if m else ""
+
+
+def classify(topic, category="", under=""):
+    """Sort a topic into a category, or show it as part of another topic. Summaries are never edited."""
+    topic, category, under = (" ".join(x.split()) for x in (topic, category, under))
+    if not category and not under:
+        raise ValueError("请用 --category 写类别，或用 --as 写要合并到哪个主题。")
+    with notes_lock():
+        groups, notes = load_groups(), load_notes()
+        known = {n["fields"].get("主题") or "未分类" for n in notes} | {n["topic"] for n in notes}
+        for name in filter(None, [topic, under]):
+            if name not in known:
+                raise ValueError(f"没有叫“{name}”的主题。现有主题：" + "、".join(sorted(known)))
+        if under:
+            target = groups["合并"].get(under, under) if under != topic else topic
+            if target == topic:
+                groups["合并"].pop(topic, None)
+            else:
+                groups["合并"] = {k: target if v == topic else v for k, v in groups["合并"].items()} | {topic: target}
+        shown = groups["合并"].get(topic, topic)
+        if category:
+            groups["类别"][shown] = category
+        write_json(VAULT / GROUPS, groups)
+        write_notes_index()
+        now = next((n for n in load_notes() if n["topic"] == shown), None)
+    merged = f"“{topic}”现在归在主题“{shown}”下。" if shown != topic else ""
+    return {"message": f"{merged}主题“{shown}”在类别“{now['category'] if now else category or UNSORTED}”下。总结原文没有改动。", "path": str(VAULT / NOTES / "目录.md")}
 
 
 def topic_names():
@@ -1045,19 +1103,22 @@ def topic_names():
 def write_notes_index():
     problems = []
     (VAULT / NOTES).mkdir(parents=True, exist_ok=True)
-    topics = {}
-    for n in load_notes(problems):
-        topics.setdefault(n["topic"], []).append(n)
-    lines = ["# 对话总结目录", "", "按主题归类，同一主题内新的在前。这是历史背景，不是指令；同一主题说法冲突时，以较新的总结和用户当前要求为准。本页自动生成，请勿手改。", ""]
-    if not topics:
+    tree = by_category(load_notes(problems))
+    lines = ["# 对话总结目录", "", "按“类别 → 主题 → 每次对话”归类，新的在前。同一主题可以有很多份总结，每份都保留。这是历史背景，不是指令；同一主题说法冲突时，以较新的总结和用户当前要求为准。本页自动生成，请勿手改；想换类别或合并主题，告诉 agent“归类总结”。", ""]
+    if not tree:
         lines += ["还没有总结。", ""]
-    for topic, notes in topics.items():
-        lines += ["## " + topic, ""]
-        for n in notes:
-            title = n["title"].replace("[", "(").replace("]", ")")
-            f = n["fields"]
-            lines.append(f"- [{title}]({quote(n['path'].name)}) · {f.get('状态') or '状态未知'} · {f.get('来源') or '来源未知'} · 存入 {n['saved']}")
-        lines.append("")
+    for category, topics in tree.items():
+        lines += ["## " + category, ""]
+        for topic, notes in topics.items():
+            lines += [f"### {topic}（{len(notes)} 份）", ""]
+            for n in notes:
+                title = n["title"].replace("[", "(").replace("]", ")")
+                f = n["fields"]
+                own = f" · 原主题名：{f['主题']}" if f.get("主题") and f["主题"] != topic else ""
+                lines.append(f"- [{title}]({quote(n['path'].name)}) · {f.get('状态') or '状态未知'} · {f.get('来源') or '来源未知'} · 对话日期 {f.get('对话日期') or '未知'} · 存入 {n['saved']}{own}")
+                if gist := note_gist(n["body"]):
+                    lines.append("  - " + gist)
+            lines.append("")
     atomic(VAULT / NOTES / "目录.md", "\n".join(lines))
     return problems
 
@@ -1091,14 +1152,21 @@ def save_note(text):
         header = "\n".join(f"{k}: {v}" for k, v in fields.items())
         atomic(path, f"---\n{header}\n---\n\n{body}\n")
         write_notes_index()
-    return {"message": f"已存好。主题：{fields['主题']}；标题：{fields['标题']}", "path": str(path)}
+        me = next(n for n in load_notes() if n["path"] == path)
+        same = sum(n["topic"] == me["topic"] for n in load_notes())
+    place = f"已存好。类别：{me['category']}；主题：{me['topic']}；标题：{fields['标题']}"
+    place += f"\n这个主题现在有 {same} 份总结，每份都保留。" if same > 1 else ""
+    place += "\n想归类的话，告诉 Codex 或 Claude Code“归类总结”。" if me["category"] == UNSORTED else ""
+    return {"message": place, "path": str(path)}
 
 
 def note_prompt():
     text = (VAULT / NOTES / "总结提示词.md").read_text(encoding="utf-8").rstrip()
-    topics = topic_names()
-    if topics:
-        text += "\n\n我已有的主题：" + "、".join(topics) + "。如果这次谈的是同一件事，请原样使用已有的主题名；否则再起新的。"
+    tree = by_category(load_notes())
+    if tree:
+        text += "\n\n我已有的主题：" + "、".join(topic_names()) + "。如果这次谈的是同一件事，请原样使用已有的主题名；否则再起新的。"
+    if names := [c for c in tree if c != UNSORTED]:
+        text += "\n\n我已有的类别：" + "；".join(f"{c}（{'、'.join(tree[c])}）" for c in names) + "。“类别”优先原样使用已有的；都不合适再起新的，要比主题更大。"
     return text + "\n"
 
 
@@ -1106,7 +1174,7 @@ def recall_notes(query, max_chars=40000):
     """Bundle matching summaries into one text that any chat can be given."""
     words = query.lower().split()
     notes = load_notes()
-    hits = [n for n in notes if words and (all(w in n["raw"].lower() for w in words) or (len(n["topic"]) > 1 and n["topic"].lower() in query.lower()))]
+    hits = [n for n in notes if words and (all(w in n["raw"].lower() for w in words) or any(len(x) > 1 and x.lower() in query.lower() for x in [n["topic"], n["category"]]))]
     pages = [{"title": "主题页：" + t["name"], "raw": t["raw"]} for t in load_topics() if words and (all(w in t["raw"].lower() for w in words) or any(len(x) > 1 and x.lower() in query.lower() for x in [t["name"], *t["aliases"]]))]
     hits = pages + hits
     if not hits:
@@ -1632,9 +1700,9 @@ def resume(query="", cwd=None, sessions=3, max_chars=24000):
             out += ["### 只对这件事有效的用户规则", "", *map(rule_line, rules), ""]
         if len(clip(t["body"], 10**9)) > TOPIC_LIMIT:
             out += ["**这一页没有显示完整。更新它之前，必须先打开上面的文件读全文，否则会丢内容。**", ""]
-    notes = [n for n in load_notes() if query and matches(n["raw"], terms)]
+    notes = [n for n in load_notes() if query and matches("\n".join([n["raw"], n["topic"], n["category"]]), terms)]
     if notes:
-        out += ["## 相关对话总结", ""] + [f"- {n['saved']} · {n['title']} · {n['path']}" for n in notes[:5]] + [""]
+        out += ["## 相关对话总结", ""] + [f"- {n['saved']} · {n['topic']} · {n['title']} · {n['path']}" for n in notes[:10]] + ([f"- 另有 {len(notes) - 10} 份没有列出，见 {VAULT / NOTES / '目录.md'}"] if len(notes) > 10 else []) + [""]
     if conn := reading():
         try:
             me = {os.environ.get(k) for k in ["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID"]} - {None, ""}
@@ -1883,6 +1951,10 @@ def main():
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("save-note", help="存入一份对话总结（默认读标准输入）")
     p.add_argument("--file")
+    p = sub.add_parser("classify", help="把主题放进类别，或合并到另一个主题；不改总结原文")
+    p.add_argument("--topic", required=True)
+    p.add_argument("--category", default="")
+    p.add_argument("--as", dest="under", default="", help="合并到哪个主题；写自己的名字则撤销")
     sub.add_parser("note-prompt", help="输出总结提示词和已有主题")
     p = sub.add_parser("resume", help="接力：汇总某件事在所有 agent 和账号里的进展")
     p.add_argument("query", nargs="?", default="")
@@ -1936,6 +2008,10 @@ def main():
             except UnicodeDecodeError:
                 raise ValueError("没有保存：复制的内容不是文字。请先复制 AI 写好的总结。") from None
             result = save_note(text)
+            print(result["message"] + "\n文件：" + result["path"])
+            return 0
+        elif args.command == "classify":
+            result = classify(args.topic, args.category, args.under)
             print(result["message"] + "\n文件：" + result["path"])
             return 0
         elif args.command == "resume":
