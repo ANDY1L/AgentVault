@@ -1,223 +1,223 @@
-# AgentVault 设计文档
+# AgentVault Design
 
-**中文** | [English](DESIGN.en.md)
+**English** | [中文](DESIGN.zh.md)
 
-本文说明 AgentVault 怎么工作、为什么这样设计，以及现在做不到什么。对应程序版本 1.0.0（2026-12-25）。安装和用法见 [README](../README.md)。
+This document explains how AgentVault works, why it is built this way, and what it cannot do yet. It describes version 1.0.0 (2026-12-25). For setup and usage, see the [README](../README.md).
 
-## 1. 要解决的问题
+## 1. Problem
 
-同时使用几个 AI agent 时，每个工具、每个账号只记得自己的聊天。换一个就要重新讲一遍背景；额度突然用完时，连交接的机会都没有。当时为什么这样决定，也会随聊天一起找不到。
+When you use several AI agents, each tool and account remembers only its own chats. Switching means explaining everything again, and an account that runs out of quota cannot hand over at all. The reasons behind past decisions get lost along with the chats.
 
-AgentVault 在本机保存一份所有 agent 共用的档案和知识库。
+AgentVault keeps one archive and knowledge base on your computer that every agent can use.
 
-### 目标
+### Goals
 
-1. **不丢原文**：自动保存 Codex 和 Claude Code 的本机聊天，来源删除后仍能找回。
-2. **能接着做**：任何 agent 都能取得某件事的现状，不要求上一个 agent 事先交接。
-3. **能查证**：知识能追溯到原文，分得清哪句是用户说的、哪句是 AI 说的。
-4. **属于用户**：数据在本机，用普通文件保存；存档和搜索不调用模型，不消耗 token。
+1. **Keep the originals**: save local Codex and Claude Code chats automatically, and keep them after the source is deleted.
+2. **Continue the work**: any agent can get the state of a subject, even if the previous agent never handed over.
+3. **Stay checkable**: knowledge can be traced to the original text, and the user's words are kept apart from an AI's.
+4. **Belong to the user**: data stays local in ordinary files. Archiving and searching call no model and use no tokens.
 
-### 不做的事
+### Non-goals
 
-- 不把聊天恢复到新账号的侧栏，不迁移登录、订阅或云端权限。
-- 不判断内容是否真实，不在后台自动改写知识。
-- 不备份项目代码，不提供多人协作或云同步。
+- Restoring chats to another account's sidebar, or moving logins, subscriptions, or cloud permissions.
+- Judging whether content is true, or rewriting knowledge in the background.
+- Backing up project code, multi-user collaboration, or cloud sync.
 
-## 2. 总体结构
+## 2. Architecture
 
 ```mermaid
 flowchart TD
-    A["Codex 与 Claude Code 的本机文件"] -->|"每 5 分钟采集"| B["原始档案 raw/"]
-    B -->|"解析"| C["可读聊天 transcripts/"]
-    B -->|"解析"| D["搜索索引 index/"]
-    W["网页版 AI 的总结"] -->|"用户存入"| E["对话总结/"]
-    F["主题页和规则 knowledge/"]
-    C --> G["resume 与 search"]
+    A["Local Codex and Claude Code files"] -->|"collect every 5 min"| B["Raw archive: raw/"]
+    B -->|"parse"| C["Readable chats: transcripts/"]
+    B -->|"parse"| D["Search index: index/"]
+    W["Summaries from web-based AIs"] -->|"saved by the user"| E["Summaries: 对话总结/"]
+    F["Topic pages and rules: knowledge/"]
+    C --> G["resume and search"]
     D --> G
     E --> G
     F --> G
-    G --> H["Codex、Claude Code"]
-    H -->|"交接、记规则"| F
-    E --> M["MCP 与共享副本"]
+    G --> H["Codex, Claude Code"]
+    H -->|"hand over, learn rules"| F
+    E --> M["MCP and shared copy"]
     F --> M
-    M --> N["Gemini、Muse"]
+    M --> N["Gemini, Muse"]
 ```
 
-| 文件 | 职责 |
+| File | Responsibility |
 | --- | --- |
-| `app/agentvault.py` | 采集、存储、解析、检索、知识维护、备份和命令行 |
-| `app/knowledge_mcp.py` | 通过标准输入输出运行的 MCP 服务，供 Gemini 等应用使用 |
-| `app/web_ui.py`、`app/web_ui.html` | 只在本机打开的网页界面 |
-| `*.command` | 可双击的入口，调用上面的程序 |
+| `app/agentvault.py` | Collection, storage, parsing, retrieval, knowledge updates, backup, and the command line |
+| `app/knowledge_mcp.py` | MCP server over standard input/output, for apps such as Gemini |
+| `app/web_ui.py`, `app/web_ui.html` | Web page available only on this computer |
+| `*.command` | Double-click launchers for the programs above |
 
-程序只用 Python 标准库；读取 `.jsonl.zst` 会话时，另外调用系统里的 `zstd`。主程序是单个文件，外置备份会附带一份，所以不安装 AgentVault 也能恢复。
+The code uses only the Python standard library, plus the system `zstd` program to read `.jsonl.zst` sessions. The main program is a single file, and each external backup includes a copy, so restoring does not require installing AgentVault.
 
-## 3. 数据分层
+## 3. Data layers
 
-最重要的区分是：哪些数据不可替代，哪些可以重建。
+The key distinction is between data that cannot be replaced and data that can be rebuilt.
 
-| 数据 | 位置 | 能否重建 |
+| Data | Location | Can it be rebuilt? |
 | --- | --- | --- |
-| 原始文件的各个版本 | `raw/` | 不能 |
-| 对话总结及归类 | `对话总结/` | 不能 |
-| 主题页、规则、手工笔记 | `knowledge/topics/`、`rules.json`、`manual/` | 不能 |
-| 可读聊天 | `transcripts/` | 能，从 `raw/` 重建 |
-| 搜索索引 | `index/search.sqlite` | 能，从 `raw/` 重建 |
-| 接手资料和知识候选 | `knowledge/generated/` | 能，从索引重建 |
+| Versions of original files | `raw/` | No |
+| Conversation summaries and their grouping | `对话总结/` | No |
+| Topic pages, rules, manual notes | `knowledge/topics/`, `rules.json`, `manual/` | No |
+| Readable chats | `transcripts/` | Yes, from `raw/` |
+| Search index | `index/search.sqlite` | Yes, from `raw/` |
+| Handover material and candidate notes | `knowledge/generated/` | Yes, from the index |
 
-解析规则改变时，只需提高 `PARSER` 版本号，下次采集就会从原始档案重读聊天，不用迁移原始数据。
+When parsing rules change, raising the `PARSER` version makes the next collection reread chats from the raw archive. The raw data needs no migration.
 
-总结和主题页的分工也很明确：**总结**记录“当时怎么想的”，每次对话一份，存入后程序不改；**主题页**记录“现在怎么样了”，每件事一页，持续更新。
+Summaries and topic pages have separate jobs. A **summary** records what the user was thinking at the time: one per conversation, not changed by the program once saved. A **topic page** records where things stand now: one per subject, updated over time.
 
-## 4. 采集与存储
+## 4. Collection and storage
 
-### 采集流程
+### Collection
 
-`collect` 由 macOS 的 launchd 定时启动，全程持有文件锁：
+macOS launchd runs `collect` on a schedule. It holds a file lock throughout:
 
-1. 按白名单列出来源里的文件，跳过符号链接和专用登录凭据文件。
-2. 比较大小、修改时间和 inode，没有变化就跳过。
-3. SQLite 数据库先用在线备份 API 生成一致的快照，再检查完整性。
-4. 把内容分块存入 `raw/objects/`，并写入版本记录。
-5. 重新解析有变化的聊天，更新可读文件、索引和各个目录页。
+1. List files from an allowlist of source folders, skipping symbolic links and dedicated credential files.
+2. Compare size, modification time, and inode, and skip unchanged files.
+3. For SQLite databases, take a consistent snapshot with the online backup API and check its integrity.
+4. Store the content as chunks in `raw/objects/` and write a version record.
+5. Parse changed chats again and update the readable files, index, and generated pages.
 
-单个来源出错不会中断整次采集，错误会写进状态页。文件在读取时被改动，也会在下一次重新采集，因为记录的是读取前的状态。
+An error in one source does not stop the run; it is reported on the status page. A file that changes while being read is collected again next time, because the recorded state is the one from before the read.
 
-### 内容寻址
+### Content addressing
 
-文件按 4 MiB 分块，以每块的 SHA-256 命名并用 gzip 压缩。相同的块只存一次；读取时检查每块和整个文件的校验和。
+Files are split into 4 MiB chunks, named by SHA-256, and compressed with gzip. Identical chunks are stored once. Reads verify each chunk and the whole file.
 
-聊天是只在末尾追加的 JSONL，新版本通常只需新增最后一块，所以频繁采集的成本不高。数据库则不同，改动分散在整个文件里：早期约 90% 的体积来自一个 Codex 数据库，所以数据库默认每天只存一次。
+Chats are append-only JSONL files, so a new version usually adds only a final chunk, which keeps frequent collection cheap. Databases change throughout the file: early on, a single Codex database accounted for about 90% of storage. Databases are therefore saved once a day by default.
 
-### 写入安全
+### Safe writes
 
-普通文件先写到临时文件，`fsync` 后再原子替换，权限为 `0600`。索引按会话使用保存点，解析失败时只回滚那一个会话。
+Ordinary files are written to a temporary file, flushed with `fsync`, and moved into place atomically with `0600` permissions. The index uses a savepoint per chat, so a parsing failure rolls back only that chat.
 
-## 5. 解析：分清是谁说的
+## 5. Parsing: who said it
 
-工具会把提醒、文件内容、其他 agent 的消息放进“用户”消息里。如果照单全收，AI 的话就会变成用户的要求。因此解析时：
+Tools insert reminders, file contents, and messages from other agents into "user" messages. Taken at face value, an AI's words would become the user's requests. The parser therefore:
 
-- 去掉工具加入的标签块和粘贴内容，只留下用户自己输入的文字。
-- 子任务里的“用户”其实是另一个 agent，不列入普通聊天。
-- 用户在 AI 工作时插的话，以及对选择题的回答，都算用户说的；题目本身不算。
-- 同一个 Codex 聊天有多份存档时，只有短的完全包含在长的里面，才隐藏短的。
+- Removes blocks added by tools and pasted content, leaving what the user typed.
+- Keeps subtasks out of normal chat lists, because their "user" is another agent.
+- Counts messages typed while the AI was working, and answers to its questions, as the user's words. The questions themselves do not count.
+- Hides a duplicate Codex archive only if a longer copy contains all of it.
 
-每条消息保留原始行号，写成 `#m-行号`，主题页和规则用它指向证据。
+Each message keeps its original line number as `#m-line`, which topic pages and rules use to point to evidence.
 
-## 6. 检索与接力
+## 6. Retrieval and continuation
 
-### 把握程度
+### Confidence
 
-`resume`、总结取回、MCP 和网页界面查找主题页与总结时，共用 `closeness` 函数：
+`resume`, summary recall, MCP, and the web page all use the `closeness` function to find topic pages and summaries:
 
-| 分数 | 含义 |
+| Score | Meaning |
 | --- | --- |
-| 4 | 就是名字或别名 |
-| 3 | 名字包含查询，或查询包含名字 |
-| 2 | 名字、摘要等信息里包含全部查询词 |
-| 0.5–1 | 说法相近 |
-| 0 | 不相关，或只在正文里提到 |
+| 4 | Exact name or alias |
+| 3 | The name contains the query, or the query contains the name |
+| 2 | The name, summary line, and similar fields contain every query word |
+| 0.5–1 | Similar wording |
+| 0 | Unrelated, or mentioned only in the body |
 
-中文按相邻两个字切分来比较，不需要词典。0 分但正文提到的结果单独列出，并写明“没有把握”，避免 agent 把顺带提到的内容当成答案。
+Chinese text is compared by overlapping character pairs, so no dictionary is needed. Results that score 0 but mention the query are listed separately and marked "没有把握" (not confident), so an agent does not mistake a passing mention for an answer.
 
-全文搜索则逐条查找子串，不建分词索引。它对中文、代码和路径都直接有效，代价是耗时随聊天总量增长。
+Full-text search scans for substrings rather than using a tokenized index. This works directly for Chinese, code, and paths, but takes longer as the archive grows.
 
 ### resume
 
-1. 上次采集超过 60 秒时先采集一次，拿到刚结束的聊天；失败时仍继续，并提醒内容可能不是最新的。
-2. 查找主题页、总结和聊天，并排除发起查询的这个会话。
-3. 先给主题页，再给总结，最后给最多 3 个聊天的原文摘录。
-4. 总长度以约 24,000 字符为目标，放不下的聊天只给出文件位置。
+1. If the last collection was over 60 seconds ago, collect first to include chats that just ended. If that fails, continue with a warning that results may be out of date.
+2. Find topic pages, summaries, and chats, leaving out the session that is asking.
+3. Return topic pages first, then summaries, then excerpts from up to 3 chats.
+4. Aim for about 24,000 characters in total. Chats that do not fit are listed by file location.
 
-读取方不需要知道以前用的是哪个 agent 或账号。`check-search` 可以用用户自己的叫法检查结果，测试用例只留在本机。
+The reader does not need to know which agent or account was used before. `check-search` tests results against the user's own phrasing, and those test cases stay on the computer.
 
-## 7. 共享知识的写入规则
+## 7. Rules for writing shared knowledge
 
-### 主题页：版本检查
+### Topic pages: version checks
 
-保存时必须写明依据的是哪个版本。版本不符就拒绝，agent 要重新读取并合并。这是乐观并发控制：agent 编辑一页可能要几分钟，一直加锁不现实。
+Each save must state which version it is based on. If that version is out of date, the save is rejected and the agent must read and merge again. This is optimistic concurrency control: an agent may spend minutes editing a page, so holding a lock is impractical.
 
-- 旧版本全部保留，旧版有而新版没有的条目会列出来。
-- 程序拒绝改写或删除“我的补充”小节。
-- 日期、来源路径、引用原话和消息编号会自动检查，问题只提醒，不阻止保存。
+- All older versions are kept, and entries missing from the new version are listed.
+- Changes to or removal of the user's "我的补充" (my notes) section are rejected.
+- Dates, source paths, quotes, and message numbers are checked. Problems produce warnings but do not block the save.
 
-### 规则：必须有原话
+### Rules: quote required
 
-`learn` 只接受能在聊天原文里找到的用户原话。总结是 AI 写的，不能作为证据。规则被取代或停用后仍保留记录。
+`learn` accepts a rule only with a user quote found in the original chats. Summaries do not count as evidence because an AI wrote them. Replaced and retired rules stay on record.
 
-这个检查只证明用户说过这句话，不证明 agent 概括得对，所以规则页会同时显示原话和出处。
+The check proves that the user said the words, not that the agent interpreted them correctly. The rules page therefore shows the quote and its source.
 
-### 其他应用：只能新增
+### Other apps: add only
 
-| 接口 | 能读 | 能写 |
+| Interface | Can read | Can write |
 | --- | --- | --- |
-| Codex、Claude Code | 本机文件，由工具自身的权限决定 | 约定使用命令行保存 |
-| MCP | 总结、主题页、有效规则 | 新增总结 |
-| 共享副本 | 同上，是遮盖密钥后的副本 | 把总结放进“写回”文件夹 |
-| 网页界面 | 以上内容和聊天原文 | 新增总结 |
+| Codex, Claude Code | Local files, subject to the tool's own permissions | Expected to save through the command line |
+| MCP | Summaries, topic pages, active rules | New summaries |
+| Shared copy | The same content, as a copy with keys masked | Summaries placed in the `写回` (write back) folder |
+| Web page | All of the above plus original chats | New summaries |
 
-## 8. 安全与隐私
+## 8. Security and privacy
 
-**主要防范：** 误把私人内容发到 GitHub、网页或本机其他用户读取网页界面、应用误改知识库、旧聊天里的指令被当成新命令。
+**Main risks addressed:** publishing private content to GitHub by accident, websites or other users on the Mac reading the web page, apps changing the vault by mistake, and old instructions in chats being treated as new commands.
 
-- **Git 白名单**：`.gitignore` 默认忽略一切，只放行程序和文档。
-- **网页界面**：只监听 `127.0.0.1`，检查 Host，数据请求必须带随机密钥。密钥放在网址的 `#` 后面，浏览器不会把这部分发给服务器；页面另设严格的内容安全策略。
-- **MCP**：只能按编号读取目录里已有的文档，不接受任意路径。
-- **密钥**：主题页、规则和外部应用存入的总结里有像密钥的文字时，拒绝保存；网页、MCP、摘录和共享副本会遮盖它们。
-- **旧指令**：交给 agent 的资料都注明是背景，不是指令。这是提示，不是强制隔离。
+- **Git allowlist**: `.gitignore` ignores everything by default and allows only code and documentation.
+- **Web page**: it listens only on `127.0.0.1`, checks the Host header, and requires a random key for data requests. The key is in the part of the address after `#`, which browsers do not send to the server. A strict content security policy also applies.
+- **MCP**: it reads only documents in its own list, by ID, and does not accept arbitrary paths.
+- **Keys**: topic pages, rules, and summaries from other apps are rejected if they contain text that looks like a key. The web page, MCP, excerpts, and shared copy mask such text.
+- **Old instructions**: material given to agents is labeled as background, not instructions. This is a prompt, not enforced isolation.
 
-**不能防范：**
+**Not addressed:**
 
-- 以同一个 macOS 用户运行的恶意程序。它本来就能读这些文件。
-- 磁盘或备份硬盘被别人拿到。档案没有加密，需要 FileVault 或加密硬盘。
-- 模型服务商看到 agent 读取的内容。
-- 所有密钥格式。遮盖靠模式匹配，而且原始档案和可读聊天保留原文。
+- Malicious software running as the same macOS user, which can already read these files.
+- Someone obtaining the disk or backup drive. The archive is not encrypted, so use FileVault or an encrypted drive.
+- Model providers seeing what an agent reads.
+- Every key format. Masking relies on patterns, and the raw archive and readable chats keep the original text.
 
-## 9. 备份、恢复与清理
+## 9. Backup, restore, and cleaning
 
-外置备份把所有对象放进一个 SQLite 文件，避免在机械硬盘上写入大量小文件。对象先在一个事务里提交，之后才写快照清单，最后更新 `LATEST`；中途断开时，上一个快照仍然有效。
+An external backup stores all objects in one SQLite file, avoiding thousands of small writes on a hard drive. Objects are committed in one transaction, then the snapshot manifest is written, and `LATEST` is updated last. If the backup is interrupted, the previous snapshot is still valid.
 
-恢复只写入空目录，逐个校验对象和文件。全部完成后才删除 `RESTORE-IN-PROGRESS` 标记，也不会自动启动定时任务。
+A restore writes only to an empty folder and verifies each object and file. The `RESTORE-IN-PROGRESS` marker is removed only when everything is complete, and the scheduled job is not started.
 
-清理是唯一会删除原始档案的操作，必须先预览，再用确认码执行。聊天的旧版本只有逐字节包含在最新版本里才会删除。执行前会重新计算，只删除预览过且现在仍允许删除的版本。
+Cleaning is the only operation that deletes from the raw archive. It requires a preview and then a confirmation code. An old chat version is deleted only if the latest version contains it byte for byte. The plan is recalculated before deletion, so only versions that were previewed and are still eligible are removed.
 
-## 10. 主要取舍
+## 10. Main trade-offs
 
-| 决定 | 没有采用 | 原因和代价 |
+| Decision | Alternative | Reason and cost |
 | --- | --- | --- |
-| 本机文件和 SQLite | 云端数据库 | 隐私和归属简单；不能跨设备同步 |
-| 每 5 分钟轮询 | 实时监听文件 | 简单，漏掉一次下次能补上；最多晚几分钟，`resume` 会先补采 |
-| 保存完整原文 | 只保存 AI 总结 | 能查证、能重新解析；更占空间，也更敏感 |
-| 字面匹配和两字切分 | 向量检索 | 不用模型、结果可解释；意思相同但用词完全不同时会漏 |
-| 用户要求时才更新知识 | 后台自动改写 | 不耗额外 token，错误更容易发现；需要用户主动说 |
-| 版本检查 | 长时间加锁 | agent 中断也不会卡住别人；冲突时要重新合并 |
-| 只用标准库 | 第三方框架 | 容易安装和恢复；部分功能要自己实现 |
+| Local files and SQLite | Cloud database | Simple privacy and ownership; no sync between devices |
+| Poll every 5 minutes | Watch files in real time | Simple, and a missed run is recovered by the next one; data can be a few minutes old, though `resume` collects first |
+| Keep full originals | Keep only AI summaries | Can be checked and parsed again; uses more space and is more sensitive |
+| Literal and character-pair matching | Vector search | Needs no model and is explainable; misses the same idea in completely different words |
+| Update knowledge on request | Rewrite in the background | No extra tokens and errors are easier to notice; the user has to ask |
+| Version checks | Long-held locks | An interrupted agent does not block others; conflicts must be merged again |
+| Standard library only | Third-party frameworks | Easy to install and restore; some features are written by hand |
 
-## 11. 已知限制
+## 11. Known limits
 
-- 采集和定时任务只支持 macOS，界面只有中文。
-- 只自动采集 Codex 和 Claude Code；网页版对话要手动存总结。
-- 解析依赖两个工具的内部文件格式。格式改变时原始文件仍会保存，但可读内容可能不全，需要更新解析器。
-- `resume` 最多展开 3 个聊天；AI 说过的话只在没有其他结果时才用来查找。重要的事应换几个叫法，再用 `search` 核对。
-- 总结和主题页仍可能写错。程序能检查出处和格式，不能检查结论。
-- 聊天很多时，逐条搜索会变慢。
-- 来源文件换了路径会被当成新文件，旧档案仍保留。
+- Collection and scheduling support macOS only, and the interface is Chinese only.
+- Only Codex and Claude Code are collected automatically. Web-based conversations need a manually saved summary.
+- Parsing depends on the internal file formats of both tools. If a format changes, the originals are still saved, but readable content may be incomplete until the parser is updated.
+- `resume` expands at most 3 chats and uses what the AI said to find chats only when nothing else matches. For important matters, try several names and check with `search`.
+- Summaries and topic pages can still be wrong. The program checks sources and format, not conclusions.
+- Scanning becomes slower as the number of chats grows.
+- A source file that moves is treated as a new file. The old archive is kept.
 
-## 12. 测试
+## 12. Tests
 
-共 45 项测试，用 Python 自带的 `unittest` 和临时目录运行，不读取真实聊天。覆盖采集与恢复、并发更新、原话核对、清理保护、MCP 的访问范围，以及网页界面的访问控制。
+There are 45 tests, using Python's built-in `unittest` and temporary folders. They do not read real chats. They cover collection and restore, concurrent updates, quote checks, cleaning safeguards, MCP access limits, and web page access control.
 
 ```sh
 python3 -m unittest discover -s app/tests
 ```
 
-其中一项测试需要安装 `zstd`。定时任务的安装和 Gemini、Muse 的实际连接没有自动化测试。
+One test requires `zstd`. Installing the scheduled job and connecting to the real Gemini and Muse apps are not covered by automated tests.
 
-## 13. 以后可以考虑
+## 13. Possible future work
 
-以下都还没有确定要做：
+None of these is decided:
 
-- 导入网页版 AI 导出的旧聊天。
-- 聊天量变大后，为搜索增加索引。
-- 让 `resume` 更多利用 AI 说过的内容，同时继续标明把握程度。
-- 为备份提供内置加密。
+- Import old chats exported from web-based AIs.
+- Add a search index if the archive grows large.
+- Let `resume` make more use of what the AI said, while still showing its confidence.
+- Offer built-in backup encryption.

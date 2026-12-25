@@ -806,7 +806,7 @@ def status_write(status):
     topics = load_topics()
     if topics:
         page += '<h2>知识页：每件事现在怎么样了</h2><div class="box"><ul>' + "".join(f'<li><a href="{TOPICS}/{quote(t["path"].name)}">{html.escape(t["name"])}</a> · {html.escape(t["updated"])}<br>{html.escape(t["summary"])}</li>' for t in topics) + f'</ul><p class="note"><a href="{TOPICS}/{quote("更新记录.md")}">谁改过什么</a>。想更新，就对 Codex 或 Claude Code 说“交接”。</p></div>'
-    page += '<h2>查看</h2><ul><li><b>想浏览、搜索和阅读所有内容：双击「打开知识库界面」</b></li><li><a href="对话总结/目录.md">对话总结目录</a> · <a href="对话总结/">打开总结文件夹</a></li>' + (f'<li><a href="{quote(RULES_PAGE)}">我的规则</a>：你纠正过一个 AI，其他 AI 也会知道</li>' if load_rules() else '') + '<li>找聊天原文：双击「搜索聊天」</li><li><a href="STATUS.md">系统状态</a> · <a href="README.md">详细说明</a> · <a href="维护工具/">维护工具</a></li></ul>'
+    page += '<h2>查看</h2><ul><li><b>想浏览、搜索和阅读所有内容：双击「打开知识库界面」</b></li><li><a href="对话总结/目录.md">对话总结目录</a> · <a href="对话总结/">打开总结文件夹</a></li>' + (f'<li><a href="{quote(RULES_PAGE)}">我的规则</a>：你纠正过一个 AI，其他 AI 也会知道</li>' if load_rules() else '') + '<li>找聊天原文：双击「搜索聊天」</li><li><a href="STATUS.md">系统状态</a> · <a href="README.zh.md">详细说明</a> · <a href="维护工具/">维护工具</a></li></ul>'
     page += '<p class="note">外置硬盘备份：' + external_schedule + '。最近一次：' + html.escape(status.get('external_backup',{}).get('message','尚未执行')) + '。这之后的新内容只在这台电脑上。</p></html>'
     atomic(VAULT / "打开知识库.html", page)
 

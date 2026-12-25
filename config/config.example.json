@@ -19,6 +19,6 @@
   "external_backup": {
     "enabled": false,
     "schedule": "calendar-quarter",
-    "destination": "/Volumes/你的硬盘/AgentVaultBackup"
+    "destination": "/Volumes/your-drive/AgentVaultBackup"
   }
 }
