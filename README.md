@@ -36,6 +36,19 @@
 python3 app/agentvault.py resume '训记'
 ```
 
+## 让 Gemini 读知识库（Mac 版）
+
+`app/knowledge_mcp.py` 是一个只读的连接程序，Gemini 需要时会自己启动它。它只提供对话总结、主题页和你的长期规则；聊天原文、草稿、手工笔记和配置都读不到，也不能修改任何内容。Gemini 读到的文字会发送给 Google。
+
+1. 打开 Gemini，点左侧 More → Customize，再点上方 Connectors → 右上角 **+ Custom**，选 Local MCP（2026-12-24 的版本；以后名称可能不同）。
+2. Name 填 `agentvault`，Description 填 `我的个人知识库，只读`。
+3. Command 填这个文件的完整路径，例如 `/Users/你的用户名/Documents/AgentVault/app/knowledge_mcp.py`。
+4. 勾选 **Allow full file access**。Gemini 默认只让连接程序读“已连接的文件夹”。这个勾选只针对这一个程序；不要改为把整个知识库加入“已连接的文件夹”，那样 Gemini 自己的工具也能读写聊天原文。
+5. 点 Next，读完风险说明，同意后勾选并点 Connect。
+6. 在 Task 模式里直接问，或在新对话里用 @ 选择 agentvault。
+
+它只读，不能存总结；存总结仍用 **1** 和 **2** 两个小程序。不想用了，在同一个页面移除即可。程序第一行写的是 Homebrew Python 3.13 的位置，换电脑后如果不同，需要修改。
+
 ## 技术说明
 
 这是保存在你硬盘上的 Codex / Claude Code 聊天档案和共享知识库。所有处理在本机进行，不调用模型、不联网上传聊天、不需要 API key。重要知识使用本地规则筛选带来源的原文摘录，没有伪装成语义总结。

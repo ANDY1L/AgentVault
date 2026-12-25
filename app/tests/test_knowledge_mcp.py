@@ -1,0 +1,84 @@
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SCRIPT = Path(__file__).resolve().parents[1] / "knowledge_mcp.py"
+spec = importlib.util.spec_from_file_location("knowledge_mcp", SCRIPT)
+mcp = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mcp)
+
+
+class KnowledgeServer(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.vault = mcp.av.VAULT = Path(self.tmp.name).resolve()
+        for name, text in {
+            "对话总结/买车.md": "---\n主题: 买车\n标题: 比较电车\n来源: ChatGPT\n关键词: 特斯拉\n---\n\n想买 Model Y。" + "长" * 25000,
+            "对话总结/总结提示词.md": "提示词机密",
+            "对话总结/目录.md": "目录机密",
+            "knowledge/topics/OPT.md": "---\n主题: OPT 申请\n别名: 工作许可\n一句话: 等收据\n更新时间: 2026-12-24 10:00\n---\n\n## 现状\n\n已付款。sk-ant-" + "a" * 40,
+            "knowledge/topics/历史版本/旧.md": "旧版机密",
+            "knowledge/草稿/关于我.md": "草稿机密",
+            "knowledge/manual/设置.md": "手册机密",
+            "config/config.json": "{\"x\": \"配置机密\"}",
+            "transcripts/codex/a.md": "聊天机密",
+        }.items():
+            p = self.vault / name
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text)
+        (self.vault / "对话总结/链接.md").symlink_to(self.vault / "config/config.json")
+        mcp.av.write_json(self.vault / "knowledge/rules.json", [{"id": "R1", "rule": "写日期", "date": "2026-12-24", "topic": ""}])
+
+    def call(self, name, **args):
+        r = mcp.respond({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}})["result"]
+        return r["content"][0]["text"], r.get("isError", False)
+
+    def test_finds_reads_in_parts_and_masks_keys(self):
+        listing, _ = self.call("list_topics")
+        for text in ["写日期", "总结/买车.md", "主题页/OPT.md"]:
+            self.assertIn(text, listing)
+        self.assertIn("总结/买车.md", self.call("search_knowledge", query="特斯拉 model")[0])
+        self.assertIn("主题页/OPT.md", self.call("search_knowledge", query="工作许可进展")[0])
+        self.assertIn("没有找到", self.call("search_knowledge", query="滑雪")[0])
+        first, _ = self.call("read_document", id="总结/买车.md")
+        self.assertIn("offset=20000", first)
+        self.assertNotIn("还没读完", self.call("read_document", id="总结/买车.md", offset=20000)[0])
+        page, _ = self.call("read_document", id="主题页/OPT.md")
+        self.assertIn("已付款", page)
+        self.assertNotIn("sk-ant-", page)
+
+    def test_nothing_else_is_reachable_and_nothing_is_written(self):
+        before = {p: p.read_bytes() for p in self.vault.rglob("*") if p.is_file()}
+        self.assertNotIn("机密", self.call("list_topics")[0])
+        self.assertIn("没有找到", self.call("search_knowledge", query="机密")[0])
+        for path in ["../config/config.json", "总结/../../config/config.json", "总结/链接.md", "总结/总结提示词.md", "主题页/历史版本/旧.md", "草稿/关于我.md", str(self.vault / "config/config.json")]:
+            text, failed = self.call("read_document", id=path)
+            self.assertTrue(failed, path)
+            self.assertNotIn("机密", text)
+        self.assertEqual(before, {p: p.read_bytes() for p in self.vault.rglob("*") if p.is_file()})
+
+    def test_bad_requests_get_errors_not_crashes(self):
+        self.assertTrue(self.call("search_knowledge")[1])
+        self.assertTrue(self.call("search_knowledge", query="x", limit=99)[1])
+        self.assertTrue(self.call("read_document", id="总结/买车.md", offset=-1)[1])
+        self.assertIn("error", mcp.respond({"id": 1, "method": "tools/call", "params": {"name": "delete"}}))
+        self.assertIn("error", mcp.respond([]))
+        self.assertIsNone(mcp.respond({"method": "notifications/initialized"}))
+
+    def test_stdio_session(self):
+        lines = [json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}), json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}), "not json", json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})]
+        run = subprocess.run([sys.executable, "-IB", str(SCRIPT)], input="\n".join(lines) + "\n", capture_output=True, text=True, timeout=30)
+        replies = [json.loads(x) for x in run.stdout.splitlines()]
+        self.assertEqual(len(replies), 3)
+        self.assertEqual(replies[0]["result"]["protocolVersion"], "2025-06-18")
+        self.assertEqual(replies[1]["error"]["code"], -32700)
+        self.assertEqual([t["name"] for t in replies[2]["result"]["tools"]], ["list_topics", "search_knowledge", "read_document"])
+
+
+if __name__ == "__main__":
+    unittest.main()
