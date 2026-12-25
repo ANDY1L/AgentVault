@@ -1,8 +1,45 @@
-# AgentVault 本地第一版
+# AgentVault
 
-存放位置：“文稿”（Documents）里的 `AgentVault` 文件夹。
+把 Codex 和 Claude Code 的聊天自动存到你自己的 Mac 上，让不同的 AI 接着做同一件事。
 
-它是你和所有 AI 共用的笔记本：Codex 和 Claude Code 的聊天自动存进来；ChatGPT 等网页版的对话，由你存一份总结进来。日常只需要“存”和“取”，看下面这一节就够了，其余是技术说明。
+**English:** AgentVault is a local-first archive and shared knowledge base for AI chats on macOS. It automatically archives Codex and Claude Code sessions, makes them searchable, and lets a different agent or account pick up where the last one stopped. Python standard library only; no API key needed. The interface and documentation are in Chinese.
+
+- **自动存档**：每 5 分钟采集一次本机的 Codex 和 Claude Code 聊天，保留历史版本。
+- **接着做**：换了 agent 或账号，说“继续某件事”，就能找到以前的进展。
+- **共用知识**：主题页、对话总结和你的长期规则，所有 agent 都能读到。
+- **搜索和浏览**：可以用本机网页界面，也可以用命令行。
+- **网页版 AI**：ChatGPT 等网页里的对话，可以存一份总结进来，也可以把总结取出去。
+
+这是个人项目，按现状提供，目前只支持 macOS。
+
+## 使用前请先了解
+
+- **它会保存你的全部聊天。** 包括本机 Codex 和 Claude Code 的聊天、工具记录、附件和部分内部数据库。聊天里出现过的密码、密钥和私人信息，也会原样留在存档里；显示时会遮住像密钥的文字，但不保证全部认得出来。
+- **存档没有加密。** 本机档案和外置备份都是这样。建议打开 FileVault，并使用加密的外置硬盘。
+- **它会修改两个工具的全局指令。** 启用时，会在 Codex 的 `AGENTS.md` 和 Claude Code 的 `CLAUDE.md` 里加入一段说明，之后所有新对话都会看到。原有内容会保留，修改前的文件备份在 `config/original-guidance/`。
+- **它会添加一个定时任务**，登录时启动，之后每 5 分钟运行一次。
+- **程序自己不上传聊天，但 AI 读到的内容会发给它的服务商。** Codex、Claude Code、Gemini 或 Muse 读取知识库时，读到的文字会分别发送给对应的公司。
+- **不要公开你的 AgentVault 文件夹。** `.gitignore` 默认挡住私人内容；不要用 `git add -f` 绕过它。提 Issue 时，不要贴真实聊天、`STATUS.md`、日志，或带 `#key=` 的网址。
+
+## 安装
+
+需要 macOS 和 Python 3.9 以上。如果 Codex 会话是 `.jsonl.zst` 压缩格式，还需要 [zstd](https://github.com/facebook/zstd) 才能生成可读记录。
+
+1. 把仓库下载到一个以后不会移动的位置：
+
+   ```sh
+   git clone https://github.com/ANDY1L/AgentVault.git ~/Documents/AgentVault
+   cd ~/Documents/AgentVault
+   cp config/config.example.json config/config.json
+   ```
+
+2. 打开 `config/config.json`，检查聊天来源。默认是 `~/.codex` 和 `~/.claude`；不想接入的工具，把它在 `sources` 里的那一段整个删掉（只把 `enabled` 改为 `false` 会停止采集，但仍会修改它的全局指令）。外置备份默认关闭。
+3. 双击 **维护工具/启用定时采集.command**。这一步会添加定时任务，并修改上面说的全局指令。
+4. 第一次采集完成后，打开文件夹里自动生成的 `打开知识库.html`；`STATUS.md` 会写明有没有出错。
+
+## 停用与卸载
+
+双击 **维护工具/停用定时采集.command**，会移除定时任务和全局指令里的那段说明，已有档案会保留。确定不再需要档案时，再自己删除整个文件夹。如果接入过 Gemini 或 Muse，还要在它们的设置里移除，并删除“知识库副本”文件夹。
 
 ## 对话总结：存入与取出
 
@@ -15,9 +52,17 @@
 - “搜索聊天”会同时搜索总结，并排在前面。粘贴过的总结提示词不会混进结果。
 - 想换类别，或把名字不同的同一件事放到一起，对 Codex 或 Claude Code 说“归类总结”。归类记在 `对话总结/归类.json`，不改总结原文，可以撤销。
 
+## 用网页界面浏览
+
+双击 **打开知识库界面.command**，浏览器会打开“我的知识库”：浏览主题页、对话总结和规则，搜索并阅读聊天原文，复制内容给别的 AI，也能粘贴存入新总结。
+
+- 用的时候不要关弹出的文字窗口；关掉它，界面就停止。
+- 只在这台电脑上能打开，不联网。界面只能新增总结，不会修改或删除已有内容；像密钥的文字会遮住。
+- 打开时需要的访问密钥存在 `index/web-ui.key`，请不要把带 `#key=` 的网址发给别人。
+
 ## 换 agent 或换账号时接着做
 
-在新的 agent 里直接说“继续某件事”，例如“继续训记那件事”。它会运行 `resume`，先采集刚结束的聊天，再汇总这件事在所有 agent、账号和文件夹里的进展。即使上一个账号突然用完额度、没来得及交接，也能从聊天原文接上。
+在新的 agent 里直接说“继续某件事”，例如“继续旅行计划那件事”。它会运行 `resume`，先采集刚结束的聊天，再汇总这件事在所有 agent、账号和文件夹里的进展。即使上一个账号突然用完额度、没来得及交接，也能从聊天原文接上。
 
 - **主题页** `knowledge/topics/`：每件事一页，写现状、决定和下一步，所有 agent 共用。对 agent 说“交接”或“更新知识库”就会更新。
 - 两个 agent 同时更新时，后保存的一方必须先读取新版本再合并，不会互相覆盖；旧版本留在 `knowledge/topics/历史版本/`。
@@ -28,16 +73,16 @@
 - **纠正一次，全体遵守**：对任何一个 agent 说“记住，以后……”，它会记进 `knowledge/我的规则.md`，其他 agent 读入口时都会看到。程序会到聊天里核对你的原话，找不到就不保存。AI 写的总结、别的 agent 转来的消息、子任务里的指令和你粘贴的文章都不算你的原话。你在 AI 忙的时候插的话、对选择题的回答都算。不想要了，说“不要这条规则了”。
 - **原话会核对**：主题页里用「」引用的话和消息编号，保存时会到聊天里查，查不到就提醒。
 - **只说“更新知识库”**：agent 会先列出还没整理过的新聊天，让你选，不会全部重做。
-- **说法不用很准**：“健身数据导入”也能找到标题是“训记”的聊天。搜索可以输入几个词，用空格隔开；对话排在工具记录前面。
+- **说法不用很准**：“旅行的计划”也能找到叫“旅行计划”的主题页。搜索可以输入几个词，用空格隔开；对话排在工具记录前面。
 - **不确定会直说**：名字对得上的排在前面；只是顺带提到的，会单独列出，并写明“没有把握”，不会当成答案。
-- **没存全会提醒**：聊天文件夹读不到、换了位置，或超过一天没有采集时，`resume`、[STATUS.md](STATUS.md) 和“打开知识库”页面都会写出来。
+- **没存全会提醒**：聊天文件夹读不到、换了位置，或超过一天没有采集时，`resume`、`STATUS.md` 和“打开知识库”页面都会写出来。
 - **检查找得准不准**：把你平时的叫法写进 `config/search-cases.json`（只留在本机），再运行 `python3 app/agentvault.py check-search`，它会告诉你哪几个叫法找错了。
 - 显示的时间都是这台电脑的本地时间；聊天原文里的时间保持原样，是 UTC。
 - 网页版 AI 读不到本机文件，仍用 **3 取出总结给别的AI.command**，取出的内容包含主题页。
 - 前提是使用同一台电脑、同一个 macOS 用户和原来的配置目录。
 
 ```sh
-python3 app/agentvault.py resume '训记'
+python3 app/agentvault.py resume '旅行计划'
 ```
 
 ## 让 Gemini 读写知识库（Mac 版）
@@ -68,18 +113,14 @@ Muse 打开文件时没有只读选项，所以不要让它直接用 AgentVault 
 
 这是保存在你硬盘上的 Codex / Claude Code 聊天档案和共享知识库。所有处理在本机进行，不调用模型、不联网上传聊天、不需要 API key。重要知识使用本地规则筛选带来源的原文摘录，没有伪装成语义总结。
 
-首次使用打开 [打开知识库.html](打开知识库.html) 或 [START-HERE.md](START-HERE.md)，检查 [STATUS.md](STATUS.md)，按 [项目索引](knowledge/INDEX.md) 查找接手资料。
-
-**当前状态：按用户最新要求，先搭建本地版。每 5 分钟本机采集已启用，外置自动备份已暂停。搭建期间已写成的一份初始外置快照保留，后续不会自动写入外置盘。**
-
 ## 日常怎么用
 
 - 本机每 **5 分钟**自动采集一次聊天；Codex 内部数据库体积大、变化频繁，每天只存一次；登录时也会启动。电脑休眠或关机时不执行，醒来后由系统继续调度。不需要一直打开 Codex 或 Claude Code。
 - 外置备份位置：见 `config/config.json` 的 `external_backup.destination`。
-- 季度计划当前暂停。以后如要恢复自动执行，将 `config/config.json` 中 `external_backup.enabled` 改为 `true`，无需重新安装定时任务。启用后每个自然季度（1、4、7、10 月进入新季度）第一次成功的采集时做一次；硬盘没连接时记录待补做，接回后下一次采集重试。
+- 季度自动备份默认关闭。如要启用，将 `config/config.json` 中 `external_backup.enabled` 改为 `true`，无需重新安装定时任务。启用后每个自然季度（1、4、7、10 月进入新季度）第一次成功的采集时做一次；硬盘没连接时记录待补做，接回后下一次采集重试。
 - 切换账号前，建议双击 **维护工具/立即采集.command**。如希望同时更新外置副本，双击 **维护工具/立即外置备份.command**。手动操作不改变自动采集间隔；季度内手动成功备份也计入本季度已完成。
 - 搜索历史：双击 **搜索聊天.command**，输入中文或英文关键词。结果显示原文摘录、来源和消息编号。
-- 查看情况：打开 [STATUS.md](STATUS.md) 或双击 **维护工具/查看状态.command**。这里显示成功时间、错误和已完成外置备份时间。
+- 查看情况：打开 `STATUS.md` 或双击 **维护工具/查看状态.command**。这里显示成功时间、错误和已完成外置备份时间。
 
 ## 换账号或换 agent
 
@@ -135,11 +176,11 @@ python3 restore_agentvault.py restore \
 
 备份里的 `restore_agentvault.py` 是独立的恢复工具，只依赖 Python 3.9 或更新版本。恢复会校验文件和原始对象，不覆盖现有知识库、不写回原应用、不自动启动旧定时任务。如果看到 `RESTORE-IN-PROGRESS`，说明恢复没有完整结束。
 
-换电脑后，修改恢复目录 `config/config.json` 中的来源路径和外置盘路径，再双击 **维护工具/启用定时采集.command**。若恢复的是较早快照，可先建立 `logs` 子文件夹再启用。当前电脑请保持知识库位置稳定；移动或重命名之后也要在新位置重新启用。外置开关会沿用配置文件的值，启用本机定时采集不会主动打开已暂停的外置计划。
+换电脑后，修改恢复目录 `config/config.json` 中的来源路径和外置盘路径，再双击 **维护工具/启用定时采集.command**。若恢复的是较早快照，可先建立 `logs` 子文件夹再启用。请保持知识库位置稳定；移动或重命名之后也要在新位置重新启用。外置开关会沿用配置文件的值，启用本机定时采集不会主动打开已暂停的外置计划。
 
 ## 终端命令
 
-在这个 AgentVault 目录打开终端。`python3` 使用本机可用的 Python 3；压缩 Codex 会话的可读导出还需 zstd（本机已存在）。
+在这个 AgentVault 目录打开终端。`python3` 使用本机可用的 Python 3；压缩 Codex 会话的可读导出还需 zstd。
 
 ```sh
 # 立即采集；新季度自动尝试外置备份
@@ -169,7 +210,7 @@ python3 app/agentvault.py uninstall
 
 如来源文件后来被清理，`--rebuild` 仍会处理 raw/catalogue.json 中最后保存的会话版本；旧版本原件可按 revisions 里的 SHA 另行恢复。程序不自动把旧档案写回 Codex/Claude 的内部数据库。
 
-## 第一版的边界
+## 目前的边界
 
 自动知识整理是可追溯的候选筛选，不会理解全部隐含语义、自动判定助手说法真实，也不会把历史偏好强行变成当前指令。复杂的跨会话总结可由你正在使用的 agent 阅读相关档案后完成，并写到 manual；原文始终可回查。
 
@@ -183,4 +224,6 @@ python3 app/agentvault.py uninstall
 
 仓库只包含程序、小程序、总结提示词和这份说明。`.gitignore` 采用白名单：聊天原文、对话总结、个人笔记、搜索索引、日志和个人配置都不会上传，所以 **GitHub 不是聊天和总结的备份**。
 
-在新电脑上使用（需要 macOS 和 Python 3.9 以上）：把仓库下载到“文稿”里，将 `config/config.example.json` 复制为 `config/config.json`，按自己的情况修改路径，再双击 **维护工具/启用定时采集.command**。
+## 许可证
+
+[MIT](LICENSE)

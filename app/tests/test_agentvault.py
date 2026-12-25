@@ -241,24 +241,24 @@ class ArchiveIntegration(unittest.TestCase):
         self.assertEqual(av.verify()["result"], "ok")
 
     def test_topics_are_shared_without_lost_updates(self):
-        page = "---\n主题: 训记\n别名: 健身, SynFit\n---\n\n## 现状\n第一版\n\n## 下一步\n补体重\n"
+        page = "---\n主题: 食谱\n别名: 做饭, Recipe\n---\n\n## 现状\n第一版\n\n## 下一步\n补照片\n"
         path = Path(av.save_topic(page, "codex", 0)["path"])
         with self.assertRaisesRegex(ValueError, "现在是版本 1"):
             av.save_topic(page.replace("第一版", "没读过旧版"), "claude-code", 0)
         self.assertIn("第一版", path.read_text())
-        av.save_topic(page.replace("第一版", "第二版").replace("别名: 健身, SynFit\n", ""), "claude-code", 1)
+        av.save_topic(page.replace("第一版", "第二版").replace("别名: 做饭, Recipe\n", ""), "claude-code", 1)
         topic = av.load_topics()[0]
-        self.assertEqual((topic["version"], topic["by"], topic["aliases"]), (2, "claude-code", ["健身", "SynFit"]))
+        self.assertEqual((topic["version"], topic["by"], topic["aliases"]), (2, "claude-code", ["做饭", "Recipe"]))
         history = list((self.vault / "knowledge/topics/历史版本").glob("*.md"))
         self.assertEqual(len(history), 1)
         self.assertIn("第一版", history[0].read_text())
-        for bad in ["没有开头", "---\n主题: 甲\n---\n## 现状\n缺小节", page.replace("训记", "乙").replace("第一版", "AKIA" + "A" * 16), page.replace("主题: 训记", "主题: 健身")]:
+        for bad in ["没有开头", "---\n主题: 甲\n---\n## 现状\n缺小节", page.replace("食谱", "乙").replace("第一版", "AKIA" + "A" * 16), page.replace("主题: 食谱", "主题: 做饭")]:
             with self.assertRaises(ValueError):
                 av.save_topic(bad, "codex", 0)
         self.assertEqual(len(av.load_topics()), 1)
-        self.assertIn("第二版", av.recall_notes("健身")[0])
+        self.assertIn("第二版", av.recall_notes("做饭")[0])
         self.assertEqual(av.search_notes("第二版")[0]["tool"], "主题页")
-        self.assertIn("第二版", av.resume("synfit"))
+        self.assertIn("第二版", av.resume("recipe"))
 
     def test_topic_updates_flag_lost_content_and_keep_user_words(self):
         page = "主题: 买车\n别名: 选车\n一句话: 在比较新车和二手车\n适用: 看车, 算预算\n相关主题: 预算\n\n## 现状\n看车中\n\n## 已确认的事实\n- 2026-01-02 用户确认：预算上限两万美元\n- 保修期三年\n\n## 下一步\n试驾\n\n## 我的补充\n我其实怕开长途\n\n## 来源\n- transcripts/codex/没有.md：#m-1\n"
@@ -363,10 +363,10 @@ class ArchiveIntegration(unittest.TestCase):
         self.assertEqual(av.search("  "), [])
 
     def test_similar_wording_finds_the_right_page(self):
-        av.save_topic("主题: 训记\n一句话: 健身数据导入\n适用: 看训练变化\n\n## 现状\n无\n\n## 下一步\n无", "codex", 0)
-        av.save_topic("主题: 买车\n别名: 看训练变化\n\n## 现状\n无\n\n## 下一步\n无", "codex", 0)
+        av.save_topic("主题: 食谱\n一句话: 做饭数据导入\n适用: 看口味变化\n\n## 现状\n无\n\n## 下一步\n无", "codex", 0)
+        av.save_topic("主题: 买车\n别名: 看口味变化\n\n## 现状\n无\n\n## 下一步\n无", "codex", 0)
         topics = av.load_topics()
-        self.assertEqual(av.find_topics("健身的数据", topics)[0]["name"], "训记")
+        self.assertEqual(av.find_topics("做饭的数据", topics)[0]["name"], "食谱")
         self.assertEqual(av.find_topics("天气预报", topics), [])
         self.assertIn("会先找到别的主题页", av.check_topics())
 
@@ -385,11 +385,11 @@ class ArchiveIntegration(unittest.TestCase):
         self.assertIn("没有找到", av.resume("不存在的事"))
         self.jsonl(self.claude / "projects/test/d.jsonl", [
             {"type": "custom-title", "customTitle": "-", "sessionId": "claude-d"},
-            {"type": "user", "sessionId": "claude-d", "cwd": "/project/d", "timestamp": "2026-01-01", "message": {"role": "user", "content": "跑一轮投递"}},
+            {"type": "user", "sessionId": "claude-d", "cwd": "/project/d", "timestamp": "2026-01-01", "message": {"role": "user", "content": "来一次大扫除"}},
             {"type": "user", "sessionId": "claude-d", "timestamp": "2026-01-01", "message": {"role": "user", "content": "继续"}}])
         av.collect(auto_backup=False)
-        text = av.resume("投递")
-        self.assertIn("claude-code · 跑一轮投递", text)
+        text = av.resume("大扫除")
+        self.assertIn("claude-code · 来一次大扫除", text)
         self.assertNotIn("> 继续", text)
         self.assertIn("--version 0", text)
         with unittest.mock.patch.dict(av.os.environ, {"CODEX_THREAD_ID": "session-b"}):

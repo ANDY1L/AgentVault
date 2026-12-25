@@ -18,10 +18,10 @@ class KnowledgeServer(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.vault = mcp.av.VAULT = Path(self.tmp.name).resolve()
         for name, text in {
-            "对话总结/买车.md": "---\n主题: 买车\n标题: 比较电车\n来源: ChatGPT\n关键词: 特斯拉\n---\n\n想买 Model Y。" + "长" * 25000,
+            "对话总结/买自行车.md": "---\n主题: 买自行车\n标题: 比较折叠车\n来源: ChatGPT\n关键词: 折叠款\n---\n\n想买 Model K。" + "长" * 25000,
             "对话总结/总结提示词.md": "提示词机密",
             "对话总结/目录.md": "目录机密",
-            "knowledge/topics/OPT.md": "---\n主题: OPT 申请\n别名: 工作许可\n一句话: 等收据\n更新时间: 2026-12-24 10:00\n---\n\n## 现状\n\n已付款。sk-ant-" + "a" * 40,
+            "knowledge/topics/图书证.md": "---\n主题: 图书证办理\n别名: 借书资格\n一句话: 等通知\n更新时间: 2026-12-24 10:00\n---\n\n## 现状\n\n表格交了。sk-ant-" + "a" * 40,
             "knowledge/topics/历史版本/旧.md": "旧版机密",
             "knowledge/草稿/关于我.md": "草稿机密",
             "knowledge/manual/设置.md": "手册机密",
@@ -40,18 +40,18 @@ class KnowledgeServer(unittest.TestCase):
 
     def test_finds_reads_in_parts_and_masks_keys(self):
         listing, _ = self.call("list_topics")
-        for text in ["写日期", "总结/买车.md", "主题页/OPT.md"]:
+        for text in ["写日期", "总结/买自行车.md", "主题页/图书证.md"]:
             self.assertIn(text, listing)
-        self.assertIn("总结/买车.md", self.call("search_knowledge", query="特斯拉 model")[0])
-        self.assertIn("主题页/OPT.md", self.call("search_knowledge", query="工作许可进展")[0])
+        self.assertIn("总结/买自行车.md", self.call("search_knowledge", query="折叠款 model")[0])
+        self.assertIn("主题页/图书证.md", self.call("search_knowledge", query="借书资格进展")[0])
         self.assertIn("没有找到", self.call("search_knowledge", query="滑雪")[0])
-        self.assertIn("没有把握", self.call("search_knowledge", query="已付款")[0])
-        self.assertNotIn("没有把握", self.call("search_knowledge", query="工作许可")[0])
-        first, _ = self.call("read_document", id="总结/买车.md")
+        self.assertIn("没有把握", self.call("search_knowledge", query="表格交了")[0])
+        self.assertNotIn("没有把握", self.call("search_knowledge", query="借书资格")[0])
+        first, _ = self.call("read_document", id="总结/买自行车.md")
         self.assertIn("offset=20000", first)
-        self.assertNotIn("还没读完", self.call("read_document", id="总结/买车.md", offset=20000)[0])
-        page, _ = self.call("read_document", id="主题页/OPT.md")
-        self.assertIn("已付款", page)
+        self.assertNotIn("还没读完", self.call("read_document", id="总结/买自行车.md", offset=20000)[0])
+        page, _ = self.call("read_document", id="主题页/图书证.md")
+        self.assertIn("表格交了", page)
         self.assertNotIn("sk-ant-", page)
 
     def test_nothing_else_is_reachable_and_nothing_is_written(self):
@@ -82,7 +82,7 @@ class KnowledgeServer(unittest.TestCase):
         self.assertTrue(self.call("search_knowledge")[1])
         self.assertTrue(self.call("save_summary", markdown="没有格式")[1])
         self.assertTrue(self.call("search_knowledge", query="x", limit=99)[1])
-        self.assertTrue(self.call("read_document", id="总结/买车.md", offset=-1)[1])
+        self.assertTrue(self.call("read_document", id="总结/买自行车.md", offset=-1)[1])
         self.assertIn("error", mcp.respond({"id": 1, "method": "tools/call", "params": {"name": "delete"}}))
         self.assertIn("error", mcp.respond([]))
         self.assertIsNone(mcp.respond({"method": "notifications/initialized"}))

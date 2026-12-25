@@ -31,7 +31,7 @@ def tool(name, title, description, properties, required=(), adds=False):
 TOOLS = [
     tool("list_topics", "列出知识库目录", "列出用户的长期规则、全部主题页和对话总结（含编号）。想知道知识库里有什么时使用。", {}),
     tool("search_knowledge", "搜索知识库", "按关键词搜索主题页和对话总结，返回编号和摘录。用事情的名字搜索，几个词用空格隔开；找不到时换个叫法。", {
-        "query": {"type": "string", "description": "关键词，例如：OPT 申请"},
+        "query": {"type": "string", "description": "关键词，例如：旅行计划"},
         "limit": {"type": "integer", "minimum": 1, "maximum": 20, "description": "最多返回几条，默认 8"}}, ["query"]),
     tool("read_document", "读取一篇全文", "按编号读取一篇主题页或对话总结。编号来自另外两个工具；很长的会分段，按提示用 offset 继续读。", {
         "id": {"type": "string", "description": "编号，例如：总结/xxx.md"},
