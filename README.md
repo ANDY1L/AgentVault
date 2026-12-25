@@ -1,8 +1,8 @@
 # AgentVault
 
-把 Codex 和 Claude Code 的聊天自动存到你自己的 Mac 上，让不同的 AI 接着做同一件事。
+**中文** | [English](README.en.md)
 
-**English:** AgentVault is a local-first archive and shared knowledge base for AI chats on macOS. It automatically archives Codex and Claude Code sessions, makes them searchable, and lets a different agent or account pick up where the last one stopped. Python standard library only; no API key needed. The interface and documentation are in Chinese.
+把 Codex 和 Claude Code 的聊天自动存到你自己的 Mac 上，让不同的 AI 接着做同一件事。
 
 - **自动存档**：每 5 分钟采集一次本机的 Codex 和 Claude Code 聊天，保留历史版本。
 - **接着做**：换了 agent 或账号，说“继续某件事”，就能找到以前的进展。

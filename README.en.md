@@ -1,0 +1,199 @@
+# AgentVault
+
+[中文](README.md) | **English**
+
+Automatically save your Codex and Claude Code chats on your own Mac, and let different AI agents pick up the same piece of work.
+
+- **Automatic archive**: collects local Codex and Claude Code chats every 5 minutes and keeps past versions.
+- **Pick up where you left off**: switch agents or accounts, say "continue X", and the earlier progress is found.
+- **Shared knowledge**: every agent can read your topic pages, conversation summaries, and standing rules.
+- **Search and browse**: use the local web page or the command line.
+- **Web-based AIs**: save a summary of a ChatGPT (or similar) conversation, or take summaries out to paste elsewhere.
+
+This is a personal project, provided as is. It supports macOS only. **The interface, file names, and command output are in Chinese**; this page translates the names you need.
+
+## Read this before you use it
+
+- **It saves all of your chats.** That includes local Codex and Claude Code conversations, tool output, attachments, and some internal databases. Any password, key, or private detail that appeared in a chat stays in the archive as is. Text that looks like a key is masked when displayed, but not every key will be recognized.
+- **The archive is not encrypted**, neither on your Mac nor in external backups. Turn on FileVault and use an encrypted external drive.
+- **It edits both tools' global instructions.** Enabling it adds a section to Codex's `AGENTS.md` and Claude Code's `CLAUDE.md`, which every new conversation will see. Existing content is kept, and the previous file is backed up in `config/original-guidance/`.
+- **It adds a scheduled job** that starts at login and then runs every 5 minutes.
+- **AgentVault itself does not upload chats, but whatever an AI reads is sent to its provider.** When Codex, Claude Code, Gemini, or Muse reads the vault, that text goes to the company behind it.
+- **Never publish your AgentVault folder.** `.gitignore` keeps private content out by default; do not bypass it with `git add -f`. When opening an issue, do not include real chats, `STATUS.md`, logs, or any address containing `#key=`.
+
+## Install
+
+You need macOS and Python 3.9 or later. If your Codex sessions are compressed as `.jsonl.zst`, you also need [zstd](https://github.com/facebook/zstd) to produce readable transcripts.
+
+1. Clone the repository somewhere you will not move it from:
+
+   ```sh
+   git clone https://github.com/ANDY1L/AgentVault.git ~/Documents/AgentVault
+   cd ~/Documents/AgentVault
+   cp config/config.example.json config/config.json
+   ```
+
+2. Open `config/config.json` and check the chat sources. The defaults are `~/.codex` and `~/.claude`. To leave a tool out, delete its whole entry from `sources`. (Setting `enabled` to `false` stops collection but still edits that tool's global instructions.) External backup is off by default.
+3. Double-click **`维护工具/启用定时采集.command`** (enable scheduled collection). This adds the scheduled job and edits the global instructions described above.
+4. After the first collection, open the generated `打开知识库.html` (vault home page). `STATUS.md` reports any errors.
+
+## Turn off or uninstall
+
+Double-click **`维护工具/停用定时采集.command`** (disable scheduled collection) and type `停用` to confirm. This removes the scheduled job and the added section in the global instructions, and keeps your archive. Delete the folder yourself once you no longer need the archive. If you connected Gemini or Muse, also remove AgentVault in their settings and delete the shared copy folder.
+
+## What to double-click
+
+| File | What it does |
+| --- | --- |
+| `打开知识库界面.command` | Open the web page |
+| `搜索聊天.command` | Search chats |
+| `1 复制总结提示词.command` | Copy the summary prompt |
+| `2 存入对话总结.command` | Save a summary from the clipboard |
+| `3 取出总结给别的AI.command` | Copy summaries for another AI |
+| `维护工具/立即采集.command` | Collect now |
+| `维护工具/立即外置备份.command` | Back up to the external drive now |
+| `维护工具/查看状态.command` | Show status |
+| `维护工具/校验本机档案.command` | Verify the local archive |
+| `维护工具/校验外置备份.command` | Verify the external backup |
+| `维护工具/清理旧版本.command` | Preview and clean old versions |
+| `维护工具/启用定时采集.command` | Enable scheduled collection |
+| `维护工具/停用定时采集.command` | Disable scheduled collection |
+
+## Conversation summaries
+
+The `对话总结/` folder holds one Markdown summary per conversation. Its `目录.md` index is grouped automatically by category, topic, and conversation.
+
+- **From a web-based AI**: run `1 复制总结提示词`, paste the prompt into the conversation, copy the reply, then run `2 存入对话总结`.
+- **From Codex or Claude Code**: say "总结存档" (summarize and archive).
+- **To another web-based AI**: run `3 取出总结给别的AI`, enter a topic, and paste the result into the new conversation.
+- A summary without a topic, title, or body is not saved. Only an identical body counts as a duplicate, and existing summaries are never overwritten.
+- To change categories or merge differently named topics, tell Codex or Claude Code "归类总结" (classify summaries). This does not change the summaries and can be undone.
+
+The built-in prompt is in Chinese and asks for a detailed, first-person record of how your thinking changed, with your own words quoted.
+
+## Web page
+
+Double-click `打开知识库界面.command` to open the vault in your browser. You can browse topic pages, summaries, and rules, search and read original chats, copy content for another AI, and paste in a new summary.
+
+- Keep the terminal window open while you use it; closing it stops the page.
+- It is only reachable from this computer. It can add summaries but cannot change or delete anything, and it masks text that looks like a key.
+- The access key is stored in `index/web-ui.key`. Do not share an address containing `#key=`.
+
+## Switching agents or accounts
+
+Tell the new agent to continue something, for example "continue the travel plan". It runs `resume`, which first collects chats that just ended and then gathers progress on that subject across all agents, accounts, and folders. This works even if the previous account ran out of quota before it could hand over.
+
+```sh
+python3 app/agentvault.py resume '旅行计划'
+```
+
+- **Topic pages** (`knowledge/topics/`): one page per subject, with the current state, decisions, and next steps. Say "交接" (hand over) or "更新知识库" (update the vault) to update them.
+- **No lost updates**: if two agents update a page at once, the later one must read and merge the new version first. Older versions are kept.
+- **Your own words are protected**: an update that changes or removes the "我的补充" (my notes) section is rejected. Dropped content is pointed out.
+- **Correct once, applied everywhere**: say "记住，以后……" (remember, from now on…) to any agent, and the rule is shared with all of them. It is saved only if your original words can be found in a chat.
+- **Quotes are checked**: quotes and message numbers on a topic page are looked up in the chats, with a warning if they are not found.
+- **Uncertain results say so**: passing mentions are listed separately and marked "没有把握" (not confident).
+- **Missing data is reported**: you get a warning if a chat folder cannot be read or nothing has been collected for over a day.
+- **Test your search terms**: put the names you normally use in `config/search-cases.json`, then run `python3 app/agentvault.py check-search`.
+
+This requires the same computer, macOS user, and configuration folders. If any of those change, update the sources in `config/config.json` and enable collection again. It does not restore chats to a new account's sidebar or move subscriptions, credentials, or cloud permissions. Whether a model follows the entry point also depends on its tool settings and permissions. If it does not, ask it to read `START-HERE.md` in this folder.
+
+## Connect Gemini (Mac app)
+
+`app/knowledge_mcp.py` is a local MCP server that Gemini starts when needed. It provides summaries, topic pages, and your rules, and can add new summaries. It cannot change or delete anything, or read original chats, drafts, manual notes, or configuration. Text that Gemini reads is sent to Google.
+
+1. In Gemini, choose More → Customize → Connectors → **+ Custom**, then Local MCP. (These names are from the 2026-12-24 version and may change.)
+2. Enter `agentvault` as the name and add any description.
+3. For Command, enter the full path, such as `/Users/your-name/Documents/AgentVault/app/knowledge_mcp.py`.
+4. Select **Allow full file access**. This applies to this server only. Do not add the whole vault as a connected folder instead, because Gemini's own tools could then read and change your original chats.
+5. Click Next, read the risk notice, and click Connect if you agree.
+6. Ask in Task mode, or select agentvault with @ in a new conversation.
+
+The first line of the script points to Homebrew's Python 3.13. Change it if your Python is elsewhere. If a new feature does not appear after an update, delete the connector in Gemini and add it again.
+
+## Apps that can only read folders (such as Muse)
+
+Do not point these apps at the vault itself. Instead, add a line such as `"shared_copy_folder": "/Users/your-name/Documents/知识库副本"` to `config/config.json`. Each collection then copies the summaries, topic pages, and rules there.
+
+- The folder must be new, empty, and outside AgentVault. Changes made in the copy do not affect the vault.
+- To send a summary back, put it in the copy's `写回` (write back) folder. Files in the wrong format are moved to `没存进去` (not saved) with the reason.
+- Original chats, drafts, manual notes, and configuration are not copied, and text that looks like a key is masked.
+- If Muse has Full Disk Access, add AgentVault to Settings → File system access → **Blocked folders**. Text that Muse reads is sent to Meta.
+
+## What is stored
+
+- `raw/`: the original files in compressed, deduplicated chunks with SHA-256 checksums. Every collected version is kept, even if the source is deleted.
+- `transcripts/`: readable chats and tool output, converted by code rather than summarized by a model.
+- `knowledge/generated/`: handover material and candidate notes per project, selected by local rules and not independently verified.
+- `knowledge/manual/`: long-term notes kept by you or an agent, never overwritten automatically.
+- `index/`: the search database and status, which can be rebuilt from the originals.
+- `assets/`: a record of referenced media and anything missing.
+
+AgentVault does not scan dedicated credential files, browser data, plugin caches, or arbitrary project folders. It cannot recover content the source tool never saved, had already deleted, or keeps only in the cloud. Referenced attachments are limited to 256 MB each by default, and remote attachments are not downloaded.
+
+## Cleaning old versions
+
+Nothing is cleaned automatically. `维护工具/清理旧版本.command` shows a preview and deletes only after you confirm. Deleted versions cannot be recovered.
+
+- The latest version of every file, your summaries, manual notes, and any version cited in notes are always kept.
+- Older versions: everything from the last 2 days, one per day up to 30 days, then one per month.
+- An old chat version is deleted only if the latest version contains it byte for byte.
+- External backups are not affected.
+
+## External backup and restore
+
+Set `external_backup.destination` in `config/config.json`. To back up automatically once per calendar quarter, also set `external_backup.enabled` to `true`. If the drive is not connected, the backup is retried at a later collection. Between backups, new content exists only on your Mac.
+
+Backups are incremental and keep past snapshots. Keep `object-store.sqlite`, `snapshots`, `LATEST`, and the restore tool together. **Backups are not encrypted.**
+
+To restore, open a terminal in the backup folder. The destination must be a new, empty folder:
+
+```sh
+python3 restore_agentvault.py restore \
+  --backup-root /Volumes/your-drive/AgentVaultBackup \
+  --destination /your/new/location/AgentVault-restored
+```
+
+Restoring verifies every file and does not overwrite an existing vault or start the scheduled job. A `RESTORE-IN-PROGRESS` file means the restore did not finish. On a new computer, update the paths in `config/config.json`, then enable scheduled collection.
+
+## Command line
+
+Run these from the AgentVault folder:
+
+```sh
+# Collect now
+python3 app/agentvault.py collect
+
+# Collect and back up to the external drive
+python3 app/agentvault.py backup
+
+# Search the full text of chats
+python3 app/agentvault.py search 'keyword'
+
+# Verify the local archive
+python3 app/agentvault.py verify
+
+# Verify the latest external snapshot
+python3 app/agentvault.py verify --backup-root /Volumes/your-drive/AgentVaultBackup
+
+# Rebuild transcripts, candidate notes, and the index from the originals
+python3 app/agentvault.py collect --rebuild --no-external
+
+# Restore one original file; find its ID in raw/catalogue.json
+python3 app/agentvault.py restore-source SOURCE_ID --destination /new/location/original.jsonl
+
+# Turn off collection and remove the global instructions section; keeps the archive
+python3 app/agentvault.py uninstall
+```
+
+## Limits
+
+Candidate notes are selected by rules. They do not capture everything implied in a chat or prove that an assistant's statement was true, so check the original when it matters. AgentVault does not back up your project code, Git repositories, or development environment.
+
+## Credits
+
+Several ideas come from [obsidian-second-brain](https://github.com/eugeniughelbur/obsidian-second-brain) (MIT; 5,783 stars as of 2026-12-24): measure search quality before changing it, weight names above body text, admit when there is no answer, and distinguish what the user actually said. The code here was written separately.
+
+## License
+
+[MIT](LICENSE)
