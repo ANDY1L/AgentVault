@@ -5,6 +5,10 @@
 !/README.md
 !/README.en.md
 !/LICENSE
+!/docs/
+/docs/*
+!/docs/DESIGN.md
+!/docs/DESIGN.en.md
 !/*.command
 !/app/
 !/维护工具/

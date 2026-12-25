@@ -10,7 +10,7 @@ Automatically save your Codex and Claude Code chats on your own Mac, and let dif
 - **Search and browse**: use the local web page or the command line.
 - **Web-based AIs**: save a summary of a ChatGPT (or similar) conversation, or take summaries out to paste elsewhere.
 
-This is a personal project, provided as is. It supports macOS only. **The interface, file names, and command output are in Chinese**; this page translates the names you need.
+This is a personal project, provided as is. It supports macOS only. **The interface, file names, and command output are in Chinese**; this page translates the names you need. To learn how it works and why, see the [design document](docs/DESIGN.en.md).
 
 ## Read this before you use it
 
