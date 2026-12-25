@@ -23,7 +23,7 @@ class ArchiveIntegration(unittest.TestCase):
         for p in [self.vault / "config", self.vault / "index", self.vault / "raw/objects", self.vault / "raw/revisions", self.vault / ".tmp", self.codex / "sessions", self.claude / "projects/test"]:
             p.mkdir(parents=True, exist_ok=True)
         av.VAULT = self.vault
-        av.write_json(self.vault / "config/config.json", {"min_free_bytes": 1, "sources": [{"tool": "codex", "root": str(self.codex)}, {"tool": "claude-code", "root": str(self.claude)}], "external_backup": {"enabled": False}, "zstd_path": "/opt/homebrew/bin/zstd"})
+        av.write_json(self.vault / "config/config.json", {"language": "zh", "min_free_bytes": 1, "sources": [{"tool": "codex", "root": str(self.codex)}, {"tool": "claude-code", "root": str(self.claude)}], "external_backup": {"enabled": False}, "zstd_path": "/opt/homebrew/bin/zstd"})
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -488,23 +488,23 @@ class ArchiveIntegration(unittest.TestCase):
         av.write_json(self.vault / "config/config.json", cfg)
         original = note.read_text()
         self.assertFalse(av.collect(auto_backup=False)["errors"])
-        self.assertEqual({p.name for p in folder.iterdir()}, {"买车.md", av.SHARED_INDEX, av.SHARED_INBOX})
+        self.assertEqual({p.name for p in folder.iterdir()}, {"买车.md", av.N("shared_index"), av.N("shared_format"), av.N("inbox")})
         self.assertNotIn("sk-ant-", (folder / "买车.md").read_text())
         self.assertNotIn("中文搜索测试", "".join(p.read_text() for p in folder.iterdir() if p.is_file()))
         # Changes made in the folder never reach the vault, even through a link.
         (folder / "买车.md").write_text("被改了")
-        (folder / av.SHARED_INDEX).unlink()
-        (folder / av.SHARED_INDEX).symlink_to(note)
+        (folder / av.N("shared_index")).unlink()
+        (folder / av.N("shared_index")).symlink_to(note)
         (folder / "别人的.md").write_text("保留")
         av.collect(auto_backup=False)
         self.assertEqual(note.read_text(), original)
         self.assertIn("内容", (folder / "买车.md").read_text())
-        self.assertFalse((folder / av.SHARED_INDEX).is_symlink())
+        self.assertFalse((folder / av.N("shared_index")).is_symlink())
         note.unlink()
         av.collect(auto_backup=False)
-        self.assertEqual({p.name for p in folder.iterdir()}, {"别人的.md", av.SHARED_INDEX, av.SHARED_INBOX})
+        self.assertEqual({p.name for p in folder.iterdir()}, {"别人的.md", av.N("shared_index"), av.N("shared_format"), av.N("inbox")})
         # New summaries come back through the inbox; half-written, bad and linked files do not.
-        inbox = folder / av.SHARED_INBOX
+        inbox = folder / av.N("inbox")
         old = av.time.time() - 60
         for name, text in {"好.md": "---\n主题: 租房\n标题: 新\n---\n\n正文", "坏.md": "没有格式"}.items():
             (inbox / name).write_text(text)

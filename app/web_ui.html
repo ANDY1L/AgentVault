@@ -1,14 +1,15 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="__LANG__">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>我的知识库</title>
+<title>AgentVault</title>
 <style nonce="__NONCE__">
 :root{color-scheme:light dark;--bg:#f3f5f4;--panel:#fff;--ink:#1c2824;--soft:#5a6a64;--line:#dce2df;--accent:#176a51;--tint:#e3efea;--mark:#ffe68a;--warn:#8a4b00;--warnbg:#fff1dc}
 @media (prefers-color-scheme:dark){:root{--bg:#141a18;--panel:#1c2421;--ink:#e4ebe8;--soft:#9aaba4;--line:#2f3a36;--accent:#74cdaa;--tint:#23382f;--mark:#6b5714;--warn:#ffca85;--warnbg:#3a2a14}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+nav i{font-style:normal}
 button,input,select,textarea{font:inherit;color:inherit}
 a{color:var(--accent)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -69,32 +70,40 @@ textarea{width:100%;height:240px;padding:12px;border:1px solid var(--line);borde
 </head>
 <body>
 <div class="app">
-<nav aria-label="主导航">
-  <strong>我的知识库</strong>
-  <a href="#/">首页</a>
-  <a href="#/topics">主题页 <span id="n-topics"></span></a>
-  <a href="#/notes">对话总结 <span id="n-notes"></span></a>
-  <a href="#/chats">聊天原文 <span id="n-chats"></span></a>
-  <a href="#/rules">我的规则 <span id="n-rules"></span></a>
-  <button class="btn main" id="add">存入总结</button>
+<nav aria-label="Main menu" data-zh-label="主导航">
+  <strong data-zh="我的知识库">My knowledge base</strong>
+  <a href="#/" data-zh="首页">Home</a>
+  <a href="#/topics"><i data-zh="主题页">Topic pages</i> <span id="n-topics"></span></a>
+  <a href="#/notes"><i data-zh="对话总结">Summaries</i> <span id="n-notes"></span></a>
+  <a href="#/chats"><i data-zh="聊天原文">Original chats</i> <span id="n-chats"></span></a>
+  <a href="#/rules"><i data-zh="我的规则">My rules</i> <span id="n-rules"></span></a>
+  <button class="btn main" id="add" data-zh="存入总结">Save a summary</button>
+  <button class="btn" id="lang" lang="en" data-zh="English">中文</button>
   <small id="collected"></small>
 </nav>
 <main>
-  <form class="top" role="search"><input id="q" type="search" placeholder="搜索所有总结和聊天，按回车" aria-label="搜索知识库" autocomplete="off"></form>
+  <form class="top" role="search"><input id="q" type="search" placeholder="Search all summaries and chats, then press Return" data-zh-placeholder="搜索所有总结和聊天，按回车" aria-label="Search the knowledge base" data-zh-label="搜索知识库" autocomplete="off"></form>
   <div id="view" aria-live="polite"></div>
 </main>
 </div>
 <dialog id="dialog" aria-labelledby="dt">
-  <h2 id="dt">存入总结</h2>
-  <ol><li>复制提示词，粘贴到 ChatGPT 等 AI 的那次对话里。</li><li>复制 AI 的整段回答，粘贴到下面，再点保存。</li></ol>
-  <button class="btn" id="prompt">复制提示词</button>
-  <p><textarea id="text" aria-label="AI 写好的总结" placeholder="把 AI 的回答粘贴在这里"></textarea></p>
+  <h2 id="dt" data-zh="存入总结">Save a summary</h2>
+  <ol><li data-zh="复制提示词，粘贴到 ChatGPT 等 AI 的那次对话里。">Copy the prompt and paste it into the conversation in ChatGPT or another AI.</li><li data-zh="复制 AI 的整段回答，粘贴到下面，再点保存。">Copy the AI's whole reply, paste it below, and save.</li></ol>
+  <button class="btn" id="prompt" data-zh="复制提示词">Copy prompt</button>
+  <p><textarea id="text" aria-label="Summary written by the AI" data-zh-label="AI 写好的总结" placeholder="Paste the AI's reply here" data-zh-placeholder="把 AI 的回答粘贴在这里"></textarea></p>
   <p class="warn" id="problem" role="alert" hidden></p>
-  <div class="row"><button class="btn main" id="save">保存</button><button class="btn" id="close">取消</button></div>
+  <div class="row"><button class="btn main" id="save" data-zh="保存">Save</button><button class="btn" id="close" data-zh="取消">Cancel</button></div>
 </dialog>
 <div id="toast" role="status" hidden></div>
 <script nonce="__NONCE__">
 "use strict";
+const ZH = document.documentElement.lang === "zh", T = (en, zh) => ZH ? zh : en;
+if (ZH) {
+  document.title = "我的知识库";
+  for (const x of document.querySelectorAll("[data-zh]")) x.textContent = x.dataset.zh;
+  for (const x of document.querySelectorAll("[data-zh-label]")) x.setAttribute("aria-label", x.dataset.zhLabel);
+  for (const x of document.querySelectorAll("[data-zh-placeholder]")) x.placeholder = x.dataset.zhPlaceholder;
+}
 const $ = s => document.querySelector(s), view = $("#view"), E = encodeURIComponent;
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const store = {get(k){try{return localStorage.getItem(k)}catch{return null}}, set(k,v){try{localStorage.setItem(k,v)}catch{}}};
@@ -108,7 +117,7 @@ async function api(name, args = {}, post) {
   let r;
   try {
     r = await fetch("/api/" + name + (post ? "" : "?" + new URLSearchParams(args)), {headers: {"X-Vault-Key": key}, method: post ? "POST" : "GET", body: post ? JSON.stringify(args) : undefined});
-  } catch { throw Error("连接不上知识库。请双击「打开知识库界面」重新打开。"); }
+  } catch { throw Error(T("Cannot reach the vault. Double-click \"Open AgentVault\" to open it again.", "连接不上知识库。请双击「打开知识库界面」重新打开。")); }
   const data = await r.json();
   if (!r.ok) throw Error(data.error);
   return data;
@@ -129,10 +138,10 @@ async function copy(work, done){
       box.select();
       const ok = document.execCommand("copy");
       box.remove();
-      if (!ok) throw Error("浏览器不允许复制，请手动选中文字复制。");
+      if (!ok) throw Error(T("The browser does not allow copying. Select the text and copy it yourself.", "浏览器不允许复制，请手动选中文字复制。"));
     }
     toast(done);
-  } catch (e) { toast("没有复制成功：" + e.message); }
+  } catch (e) { toast(T("Could not copy: ", "没有复制成功：") + e.message); }
 }
 
 /* Markdown: everything is escaped first, so old chats cannot run anything here. */
@@ -147,14 +156,14 @@ function link(target, folder){
   if (full.startsWith("transcripts/")) return ["#/file/" + E(full) + "/" + seq];
   let m;
   if (m = full.match(/^knowledge\/topics\/([^/]+\.md)$/)) return ["#/doc/" + E("主题页/" + m[1])];
-  if (m = full.match(/^对话总结\/([^/]+\.md)$/)) return ["#/doc/" + E("总结/" + m[1])];
+  if (m = full.match(/^(?:对话总结|summaries)\/([^/]+\.md)$/)) return ["#/doc/" + E("总结/" + m[1])];
   return null;
 }
 function inline(text, folder){
   const kept = [], keep = h => "\u0000" + (kept.push(h) - 1) + "\u0000";
   const anchor = (label, target) => { const to = link(target, folder); return to ? keep(`<a href="${esc(to[0])}"${to[1] ? ' target="_blank" rel="noopener noreferrer"' : ""}>${esc(label)}</a>`) : label; };
   text = text.replace(/\u0000/g, "")
-    .replace(/(`+)(.+?)\1/g, (_, t, c) => { const to = /^(transcripts|knowledge\/topics|对话总结)\/\S+\.md(#m-\d+)?$/.test(c) && link(c, ""); return keep(to ? `<a href="${esc(to[0])}">${esc(c)}</a>` : `<code>${esc(c)}</code>`); })
+    .replace(/(`+)(.+?)\1/g, (_, t, c) => { const to = /^(transcripts|knowledge\/topics|对话总结|summaries)\/\S+\.md(#m-\d+)?$/.test(c) && link(c, ""); return keep(to ? `<a href="${esc(to[0])}">${esc(c)}</a>` : `<code>${esc(c)}</code>`); })
     .replace(/!?\[([^\]\n]*)\]\(<?([^)\s>]+)>?(?:\s+"[^"]*")?\)/g, (_, l, t) => anchor(l || t, t))
     .replace(/https?:\/\/[^\s<>()（），。；、“”「」\u0000]+/g, u => anchor(u, u));
   text = esc(text).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\w)/g, "$1<em>$2</em>").replace(/~~(.+?)~~/g, "<del>$1</del>");
@@ -208,7 +217,7 @@ const TOOL = {"claude-code": "Claude Code", codex: "Codex"}, tool = t => TOOL[t]
 const dots = (...x) => x.filter(Boolean).map(esc).join(" · ");
 const item = (href, title, line, text) => `<a class="item" href="${href}"><b>${title}</b><span class="soft">${line}</span>${text ? `<p>${text}</p>` : ""}</a>`;
 const list = (items, none) => items.length ? `<div class="list">${items.join("")}</div>` : `<p class="soft">${none}</p>`;
-const topicItem = t => item("#/doc/" + E(t.id), esc(t.title), dots(t.time, t.by && t.by + " 更新"), esc(t.summary));
+const topicItem = t => item("#/doc/" + E(t.id), esc(t.title), dots(t.time, t.by && T("updated by " + t.by, t.by + " 更新")), esc(t.summary));
 const noteItem = n => item("#/doc/" + E(n.id), esc(n.title), dots(n.topic, n.status, n.source, n.date || n.time.slice(0, 10)), esc(n.gist));
 const project = p => p.split("/").filter(Boolean).at(-1) || "";
 const chatItem = c => item("#/chat/" + E(c.id), esc(c.title), dots(c.time, tool(c.tool), project(c.project)));
@@ -218,22 +227,22 @@ const has = (text, q) => q.toLowerCase().split(/\s+/).every(w => text.toLowerCas
 async function load(){
   [info, {chats: allChats}] = await Promise.all([api("overview"), api("chats")]);
   for (const [k, n] of [["topics", info.topics.length], ["notes", info.notes.length], ["chats", allChats.length], ["rules", info.rules.length]]) $("#n-" + k).textContent = n;
-  $("#collected").textContent = info.collected ? "最近自动保存：" + info.collected : "";
+  $("#collected").textContent = info.collected ? T("Last automatic save: ", "最近自动保存：") + info.collected : "";
 }
 function home(){
-  return `<h1>首页</h1>${info.warning ? `<p class="warn">${esc(info.warning)}</p>` : ""}
-  <h2>主题页</h2>${list(info.topics.slice(0, 6).map(topicItem), "还没有主题页。对 Codex 或 Claude Code 说“交接”，就会建一页。")}
-  <h2>最近存入的总结</h2>${list(info.notes.slice(0, 6).map(noteItem), "还没有总结。点左边的“存入总结”开始。")}
-  <h2>最近的聊天</h2>${list(allChats.slice(0, 8).map(chatItem), "还没有保存过聊天。")}`;
+  return `<h1>${T("Home", "首页")}</h1>${info.warning ? `<p class="warn">${esc(info.warning)}</p>` : ""}
+  <h2>${T("Topic pages", "主题页")}</h2>${list(info.topics.slice(0, 6).map(topicItem), T("No topic pages yet. Say \"hand over\" to Codex or Claude Code to create one.", "还没有主题页。对 Codex 或 Claude Code 说“交接”，就会建一页。"))}
+  <h2>${T("Recently saved summaries", "最近存入的总结")}</h2>${list(info.notes.slice(0, 6).map(noteItem), T("No summaries yet. Choose \"Save a summary\" to start.", "还没有总结。点左边的“存入总结”开始。"))}
+  <h2>${T("Recent chats", "最近的聊天")}</h2>${list(allChats.slice(0, 8).map(chatItem), T("No chats saved yet.", "还没有保存过聊天。"))}`;
 }
 const notesState = {q: "", c: ""}, chatsState = {q: "", tool: "", project: "", n: 100};
 function notes(){
-  view.innerHTML = `<h1>对话总结</h1><div class="row"><input id="f" type="search" placeholder="按标题、主题或关键词筛选" aria-label="筛选总结"></div><div class="row" id="cats"></div><div id="out"></div>`;
-  const cats = [...new Set(info.notes.map(n => n.category))].sort((a, b) => (a === "还没归类") - (b === "还没归类"));
+  view.innerHTML = `<h1>${T("Summaries", "对话总结")}</h1><div class="row"><input id="f" type="search" placeholder="${T("Filter by title, topic, or keyword", "按标题、主题或关键词筛选")}" aria-label="${T("Filter summaries", "筛选总结")}"></div><div class="row" id="cats"></div><div id="out"></div>`;
+  const cats = [...new Set(info.notes.map(n => n.category))].sort((a, b) => (a === info.unsorted) - (b === info.unsorted));
   const draw = () => {
-    $("#cats").innerHTML = ["", ...cats].map(c => `<button class="btn" data-c="${esc(c)}" aria-pressed="${c === notesState.c}">${esc(c || "全部")} ${info.notes.filter(n => !c || n.category === c).length}</button>`).join("");
+    $("#cats").innerHTML = ["", ...cats].map(c => `<button class="btn" data-c="${esc(c)}" aria-pressed="${c === notesState.c}">${esc(c || T("All", "全部"))} ${info.notes.filter(n => !c || n.category === c).length}</button>`).join("");
     const shown = info.notes.filter(n => (!notesState.c || n.category === notesState.c) && has([n.title, n.topic, n.category, n.keywords, n.gist].join(" "), notesState.q));
-    $("#out").innerHTML = cats.filter(c => shown.some(n => n.category === c)).map(c => `<h2>${esc(c)}</h2>` + list(shown.filter(n => n.category === c).sort((a, b) => a.topic === b.topic ? 0 : a.topic < b.topic ? -1 : 1).map(noteItem))).join("") || `<p class="soft">没有符合的总结。也可以用上面的搜索框找正文里的字。</p>`;
+    $("#out").innerHTML = cats.filter(c => shown.some(n => n.category === c)).map(c => `<h2>${esc(c)}</h2>` + list(shown.filter(n => n.category === c).sort((a, b) => a.topic === b.topic ? 0 : a.topic < b.topic ? -1 : 1).map(noteItem))).join("") || `<p class="soft">${T("No matching summaries. Use the search box above to search the full text.", "没有符合的总结。也可以用上面的搜索框找正文里的字。")}</p>`;
   };
   $("#f").value = notesState.q; $("#f").oninput = e => { notesState.q = e.target.value; draw(); };
   $("#cats").onclick = e => { const b = e.target.closest("button"); if (b) { notesState.c = b.dataset.c; draw(); } };
@@ -241,11 +250,11 @@ function notes(){
 }
 function chatsPage(){
   const names = [...new Set(allChats.map(c => c.project))].sort((a, b) => project(a).localeCompare(project(b)));
-  const opts = (all, xs, name, now) => `<option value="">${all}</option>` + xs.map(x => `<option value="${esc(x)}"${x === now ? " selected" : ""}>${esc(name(x) || "没有项目")}</option>`).join("");
-  view.innerHTML = `<h1>聊天原文</h1><div class="row"><input id="f" type="search" placeholder="按标题筛选" aria-label="筛选聊天"><select id="t" aria-label="工具">${opts("所有工具", [...new Set(allChats.map(c => c.tool))], tool, chatsState.tool)}</select><select id="p" aria-label="项目文件夹">${opts("所有文件夹", names.filter(Boolean), project, chatsState.project)}</select></div><div id="out"></div>`;
+  const opts = (all, xs, name, now) => `<option value="">${all}</option>` + xs.map(x => `<option value="${esc(x)}"${x === now ? " selected" : ""}>${esc(name(x) || T("No project", "没有项目"))}</option>`).join("");
+  view.innerHTML = `<h1>${T("Original chats", "聊天原文")}</h1><div class="row"><input id="f" type="search" placeholder="${T("Filter by title", "按标题筛选")}" aria-label="${T("Filter chats", "筛选聊天")}"><select id="t" aria-label="${T("Tool", "工具")}">${opts(T("All tools", "所有工具"), [...new Set(allChats.map(c => c.tool))], tool, chatsState.tool)}</select><select id="p" aria-label="${T("Project folder", "项目文件夹")}">${opts(T("All folders", "所有文件夹"), names.filter(Boolean), project, chatsState.project)}</select></div><div id="out"></div>`;
   const draw = () => {
     const shown = allChats.filter(c => (!chatsState.tool || c.tool === chatsState.tool) && (!chatsState.project || c.project === chatsState.project) && has(c.title + " " + c.project, chatsState.q));
-    $("#out").innerHTML = `<p class="soft">${shown.length} 个聊天</p>` + list(shown.slice(0, chatsState.n).map(chatItem), "没有符合的聊天。") + (shown.length > chatsState.n ? `<div class="row"><button class="btn" id="more">显示更多</button></div>` : "");
+    $("#out").innerHTML = `<p class="soft">${T(shown.length + " chats", shown.length + " 个聊天")}</p>` + list(shown.slice(0, chatsState.n).map(chatItem), T("No matching chats.", "没有符合的聊天。")) + (shown.length > chatsState.n ? `<div class="row"><button class="btn" id="more">${T("Show more", "显示更多")}</button></div>` : "");
     if ($("#more")) $("#more").onclick = () => { chatsState.n += 100; draw(); };
   };
   $("#f").value = chatsState.q;
@@ -254,18 +263,18 @@ function chatsPage(){
   $("#p").onchange = e => { chatsState.project = e.target.value; draw(); };
   draw();
 }
-const rules = () => `<h1>我的规则</h1><p class="soft">你对任何一个 AI 说过的长期要求。想改或停用，直接告诉 Codex 或 Claude Code。</p>` + list(info.rules.map(r => `<div class="item"><b>${esc(r.rule)}</b><span class="soft">${dots(r.id, r.date, r.topic || "所有事情", r.by)}</span>${r.quote ? `<p>你的原话：「${esc(r.quote)}」</p>` : ""}${r.wrong ? `<p>曾经的错误：${esc(r.wrong)}</p>` : ""}</div>`), "还没有规则。");
+const rules = () => `<h1>${T("My rules", "我的规则")}</h1><p class="soft">${T("Standing requests you gave to any AI. To change or retire one, tell Codex or Claude Code.", "你对任何一个 AI 说过的长期要求。想改或停用，直接告诉 Codex 或 Claude Code。")}</p>` + list(info.rules.map(r => `<div class="item"><b>${esc(r.rule)}</b><span class="soft">${dots(r.id, r.date, r.topic || T("everything", "所有事情"), r.by)}</span>${r.quote ? `<p>${T("Your words: “" + esc(r.quote) + "”", "你的原话：「" + esc(r.quote) + "」")}</p>` : ""}${r.wrong ? `<p>${T("Past mistake: ", "曾经的错误：")}${esc(r.wrong)}</p>` : ""}</div>`), T("No rules yet.", "还没有规则。"));
 async function doc(id, mine){
   const d = await api("doc", {id});
   if (mine !== turn) return;
   const page = id.startsWith("主题页/"), same = page ? [] : info.notes.filter(n => n.topic === d.topic && n.id !== id);
-  view.innerHTML = `<h1>${esc(d.title)}</h1><div class="soft">${page ? dots("主题页", d.time, d.by && d.by + " 更新", d.aliases.length && "别名：" + d.aliases.join("、")) : dots(d.category, d.topic, d.status, d.source, d.date && "对话日期 " + d.date, "存入 " + d.time)}</div>
-  <div class="row"><button class="btn" id="c1">复制全文</button>${page ? "" : `<button class="btn" id="c2">复制整个主题给别的 AI</button>`}</div>
-  <article class="doc md">${md(d.body, d.folder)}</article>${same.length ? `<h2>同一主题的其他总结</h2>${list(same.map(noteItem))}` : ""}`;
-  $("#c1").onclick = () => copy(async () => `# ${d.title}\n\n${d.body}`, "已复制全文");
-  if ($("#c2")) $("#c2").onclick = () => copy(async () => (await api("bundle", {topic: d.topic})).text, "已复制，去新对话里粘贴");
+  view.innerHTML = `<h1>${esc(d.title)}</h1><div class="soft">${page ? dots(T("Topic page", "主题页"), d.time, d.by && T("updated by " + d.by, d.by + " 更新"), d.aliases.length && T("Aliases: ", "别名：") + d.aliases.join(T(", ", "、"))) : dots(d.category, d.topic, d.status, d.source, d.date && T("Conversation date ", "对话日期 ") + d.date, T("Saved ", "存入 ") + d.time)}</div>
+  <div class="row"><button class="btn" id="c1">${T("Copy all", "复制全文")}</button>${page ? "" : `<button class="btn" id="c2">${T("Copy the whole topic for another AI", "复制整个主题给别的 AI")}</button>`}</div>
+  <article class="doc md">${md(d.body, d.folder)}</article>${same.length ? `<h2>${T("Other summaries on this topic", "同一主题的其他总结")}</h2>${list(same.map(noteItem))}` : ""}`;
+  $("#c1").onclick = () => copy(async () => `# ${d.title}\n\n${d.body}`, T("Copied", "已复制全文"));
+  if ($("#c2")) $("#c2").onclick = () => copy(async () => (await api("bundle", {topic: d.topic})).text, T("Copied. Paste it into a new conversation", "已复制，去新对话里粘贴"));
 }
-const WHO = {user: "你", assistant: "AI", tool: "工具记录", system: "系统", attachment: "附件"};
+const WHO = {user: T("You", "你"), assistant: "AI", tool: T("Tool output", "工具记录"), system: T("System", "系统"), attachment: T("Attachment", "附件")};
 let showTools = false;
 async function chat(args, seq, mine){
   let id = args.id;
@@ -274,13 +283,13 @@ async function chat(args, seq, mine){
   if (mine !== turn) return;
   id = first.id;
   view.innerHTML = `<h1>${esc(first.title)}</h1><div class="soft">${dots(first.time, tool(first.tool), first.project)}</div>
-  <div class="row"><button class="btn" id="head">从头看</button><button class="btn" id="tail">看最新</button><button class="btn" id="tools" aria-pressed="${showTools}">显示工具记录</button></div>
-  <div class="row"><button class="btn" id="up">更早的消息</button></div><div id="msgs"></div><div class="row"><button class="btn" id="down">后面的消息</button></div>`;
+  <div class="row"><button class="btn" id="head">${T("From the start", "从头看")}</button><button class="btn" id="tail">${T("Latest", "看最新")}</button><button class="btn" id="tools" aria-pressed="${showTools}">${T("Show tool output", "显示工具记录")}</button></div>
+  <div class="row"><button class="btn" id="up">${T("Earlier messages", "更早的消息")}</button></div><div id="msgs"></div><div class="row"><button class="btn" id="down">${T("Later messages", "后面的消息")}</button></div>`;
   const box = $("#msgs"); let from = 0, to = 0;
   const body = m => m.role === "user" || m.role === "assistant" ? `<div class="md">${md(m.body)}</div>` : `<pre class="raw">${esc(m.body)}</pre>`;
-  const show = ms => ms.map(m => `<section class="msg ${esc(m.role)}${String(m.seq) === String(seq) ? " aim" : ""}" data-seq="${m.seq}"><header><b>${esc(WHO[m.role] || m.role)}</b><span>${esc(m.time)}</span></header>${body(m)}${m.cut ? `<button class="btn" data-full="${m.seq}">显示全部（共 ${m.length.toLocaleString()} 字）</button>` : ""}</section>`).join("");
+  const show = ms => ms.map(m => `<section class="msg ${esc(m.role)}${String(m.seq) === String(seq) ? " aim" : ""}" data-seq="${m.seq}"><header><b>${esc(WHO[m.role] || m.role)}</b><span>${esc(m.time)}</span></header>${body(m)}${m.cut ? `<button class="btn" data-full="${m.seq}">${T("Show all (" + m.length.toLocaleString() + " characters)", "显示全部（共 " + m.length.toLocaleString() + " 字）")}</button>` : ""}</section>`).join("");
   const fresh = part => {
-    box.innerHTML = show(part.messages) || `<p class="soft">这里没有可显示的消息。</p>`;
+    box.innerHTML = show(part.messages) || `<p class="soft">${T("There are no messages to show here.", "这里没有可显示的消息。")}</p>`;
     from = part.messages[0]?.seq ?? 0; to = part.messages.at(-1)?.seq ?? 0;
     $("#up").hidden = !part.earlier; $("#down").hidden = !part.later;
   };
@@ -294,12 +303,12 @@ async function chat(args, seq, mine){
   box.onclick = async e => { const b = e.target.closest("[data-full]"); if (!b) return; try { const m = await api("message", {id, seq: b.dataset.full}); b.previousElementSibling.outerHTML = body(m); b.remove(); } catch (x) { toast(x.message); } };
 }
 async function find(q, mine){
-  view.innerHTML = `<h1>搜索“${esc(q)}”</h1><h2>主题页和总结</h2><div id="d" class="soft">正在找…</div><h2>聊天原文</h2><div class="row"><button class="btn" id="deep" aria-pressed="false">也搜索工具记录（较慢）</button></div><div id="c" class="soft">正在找…</div>`;
+  view.innerHTML = `<h1>${T("Search: " + esc(q), "搜索“" + esc(q) + "”")}</h1><h2>${T("Topic pages and summaries", "主题页和总结")}</h2><div id="d" class="soft">${T("Searching…", "正在找…")}</div><h2>${T("Original chats", "聊天原文")}</h2><div class="row"><button class="btn" id="deep" aria-pressed="false">${T("Also search tool output (slower)", "也搜索工具记录（较慢）")}</button></div><div id="c" class="soft">${T("Searching…", "正在找…")}</div>`;
   const put = (at, html) => { if (mine === turn) { $(at).className = ""; $(at).innerHTML = html; } }, fail = at => e => put(at, `<p class="warn">${esc(e.message)}</p>`);
   let asked = 0;
-  const talk = tools => { const me = ++asked; $("#c").textContent = "正在找…"; return api("search-chats", {q, tools}).then(r => me === asked && put("#c", list(r.results.map(m => item(`#/chat/${E(m.id)}/${m.seq}`, esc(m.title), dots(WHO[m.role] || m.role, m.time, tool(m.tool)), hit(m.excerpt, q))), "聊天里没有找到，换个更短的词试试。") + (r.more ? `<p class="soft">只显示最近的 ${r.results.length} 条。多加一个词可以缩小范围。</p>` : ""))).catch(fail("#c")); };
+  const talk = tools => { const me = ++asked; $("#c").textContent = T("Searching…", "正在找…"); return api("search-chats", {q, tools}).then(r => me === asked && put("#c", list(r.results.map(m => item(`#/chat/${E(m.id)}/${m.seq}`, esc(m.title), dots(WHO[m.role] || m.role, m.time, tool(m.tool)), hit(m.excerpt, q))), T("Nothing found in chats. Try a shorter word.", "聊天里没有找到，换个更短的词试试。")) + (r.more ? `<p class="soft">${T("Only the latest " + r.results.length + " are shown. Add a word to narrow the search.", "只显示最近的 " + r.results.length + " 条。多加一个词可以缩小范围。")}</p>` : ""))).catch(fail("#c")); };
   $("#deep").onclick = e => { const on = e.target.getAttribute("aria-pressed") !== "true"; e.target.setAttribute("aria-pressed", on); talk(on ? "1" : ""); };
-  await Promise.all([api("search-docs", {q}).then(r => put("#d", list(r.results.map(d => item("#/doc/" + E(d.id), hit(d.title, q), dots(d.topic || "主题页", d.status, d.date || d.time), hit(d.excerpt, q))), "没有找到，换个更短的词试试。"))).catch(fail("#d")), talk("")]);
+  await Promise.all([api("search-docs", {q}).then(r => put("#d", list(r.results.map(d => item("#/doc/" + E(d.id), hit(d.title, q), dots(d.topic || T("Topic page", "主题页"), d.status, d.date || d.time), hit(d.excerpt, q))), T("Nothing found. Try a shorter word.", "没有找到，换个更短的词试试。")))).catch(fail("#d")), talk("")]);
 }
 async function route(){
   takeKey();
@@ -311,7 +320,7 @@ async function route(){
     if (!info || !page) await load();
     if (mine !== turn) return;
     scrollTo(0, 0);
-    if (page === "topics") view.innerHTML = `<h1>主题页</h1><p class="soft">每件事一页，写现在的情况和下一步。对 Codex 或 Claude Code 说“交接”就会更新。</p>` + list(info.topics.map(topicItem), "还没有主题页。");
+    if (page === "topics") view.innerHTML = `<h1>${T("Topic pages", "主题页")}</h1><p class="soft">${T("One page per matter, with the current state and next steps. Say \"hand over\" to Codex or Claude Code to update them.", "每件事一页，写现在的情况和下一步。对 Codex 或 Claude Code 说“交接”就会更新。")}</p>` + list(info.topics.map(topicItem), T("No topic pages yet.", "还没有主题页。"));
     else if (page === "notes") notes();
     else if (page === "chats") chatsPage();
     else if (page === "rules") view.innerHTML = rules();
@@ -323,10 +332,15 @@ async function route(){
   } catch (e) { if (mine === turn) view.innerHTML = `<p class="warn">${esc(e.message)}</p>`; }
 }
 $(".top").onsubmit = e => { e.preventDefault(); const q = $("#q").value.trim(); if (q) location.hash = "#/search/" + E(q); };
+$("#lang").onclick = async () => {
+  $("#lang").disabled = true;
+  try { await api("language", {language: ZH ? "en" : "zh"}, true); location.reload(); }
+  catch (e) { toast(e.message); $("#lang").disabled = false; }
+};
 const dialog = $("#dialog");
 $("#add").onclick = () => { $("#problem").hidden = true; dialog.showModal(); };
 $("#close").onclick = () => dialog.close();
-$("#prompt").onclick = () => copy(async () => (await api("prompt")).text, "提示词已复制，去对话里粘贴");
+$("#prompt").onclick = () => copy(async () => (await api("prompt")).text, T("Prompt copied. Paste it into the conversation", "提示词已复制，去对话里粘贴"));
 $("#save").onclick = async () => {
   $("#save").disabled = true; $("#problem").hidden = true;
   try { const r = await api("save", {markdown: $("#text").value}, true); $("#text").value = ""; dialog.close(); await load(); location.hash = "#/doc/" + E(r.id); toast(r.message.split("\n")[0]); }

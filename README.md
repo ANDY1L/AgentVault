@@ -10,7 +10,7 @@ Automatically save your Codex and Claude Code chats on your own Mac, and let dif
 - **Search and browse**: use the local web page or the command line.
 - **Web-based AIs**: save a summary of a ChatGPT (or similar) conversation, or take summaries out to paste elsewhere.
 
-This is a personal project, provided as is. It supports macOS only. **The interface, file names, and command output are in Chinese**; this page translates the names you need. To learn how it works and why, see the [design document](docs/DESIGN.md).
+This is a personal project, provided as is. It supports macOS only, in English and Chinese. To learn how it works and why, see the [design document](docs/DESIGN.md).
 
 ## Read this before you use it
 
@@ -34,49 +34,54 @@ You need macOS and Python 3.9 or later. If your Codex sessions are compressed as
    ```
 
 2. Open `config/config.json` and check the chat sources. The defaults are `~/.codex` and `~/.claude`. To leave a tool out, delete its whole entry from `sources`. (Setting `enabled` to `false` stops collection but still edits that tool's global instructions.) External backup is off by default.
-3. Double-click **`维护工具/启用定时采集.command`** (enable scheduled collection). This adds the scheduled job and edits the global instructions described above.
-4. After the first collection, open the generated `打开知识库.html` (vault home page). `STATUS.md` reports any errors.
+3. Double-click **`launchers/Enable collection.command`**. This adds the scheduled job and edits the global instructions described above.
+4. After the first collection, open the generated `Open AgentVault.html`. `STATUS.md` reports any errors.
 
 ## Turn off or uninstall
 
-Double-click **`维护工具/停用定时采集.command`** (disable scheduled collection) and type `停用` to confirm. This removes the scheduled job and the added section in the global instructions, and keeps your archive. Delete the folder yourself once you no longer need the archive. If you connected Gemini or Muse, also remove AgentVault in their settings and delete the shared copy folder.
+Double-click **`launchers/Disable collection.command`** and type `disable` to confirm. This removes the scheduled job and the added section in the global instructions, and keeps your archive. Delete the folder yourself once you no longer need the archive. If you connected Gemini or Muse, also remove AgentVault in their settings and delete the shared copy folder.
 
-## What to double-click
+## Launchers
+
+Double-click a file in the `launchers` folder:
 
 | File | What it does |
 | --- | --- |
-| `打开知识库界面.command` | Open the web page |
-| `搜索聊天.command` | Search chats |
-| `1 复制总结提示词.command` | Copy the summary prompt |
-| `2 存入对话总结.command` | Save a summary from the clipboard |
-| `3 取出总结给别的AI.command` | Copy summaries for another AI |
-| `维护工具/立即采集.command` | Collect now |
-| `维护工具/立即外置备份.command` | Back up to the external drive now |
-| `维护工具/查看状态.command` | Show status |
-| `维护工具/校验本机档案.command` | Verify the local archive |
-| `维护工具/校验外置备份.command` | Verify the external backup |
-| `维护工具/清理旧版本.command` | Preview and clean old versions |
-| `维护工具/启用定时采集.command` | Enable scheduled collection |
-| `维护工具/停用定时采集.command` | Disable scheduled collection |
+| `Open AgentVault` | Open the web page |
+| `Search chats` | Search chats |
+| `1 Copy summary prompt` | Copy the prompt to paste into an AI conversation |
+| `2 Save summary` | Save the summary on the clipboard |
+| `3 Copy summaries for another AI` | Copy topic pages and summaries on a topic |
+| `Collect now`, `Back up now` | Collect chats, or back up to the external drive |
+| `Show status`, `Verify archive`, `Verify backup` | Check that everything is in order |
+| `Clean old versions` | Preview old versions, then delete them if you confirm |
+| `Enable collection`, `Disable collection` | Turn the scheduled job on or off |
+| `Switch language 切换语言` | Choose English or Chinese |
+
+## Language
+
+AgentVault works in English and Chinese. Use the button in the web page, the `Switch language` launcher, or `python3 app/agentvault.py language en` (or `zh`).
+
+Switching changes messages, generated pages, the summary prompt, and the section in the tools' global instructions. It does not translate or rename your chats, summaries, topic pages, or folders. Summaries and topic pages in either language can be read at any time. Knowledge candidates keep the labels of the language they were found in.
 
 ## Conversation summaries
 
-The `对话总结/` folder holds one Markdown summary per conversation. Its `目录.md` index is grouped automatically by category, topic, and conversation.
+The `summaries/` folder holds one Markdown summary per conversation. Its `index.md` is grouped automatically by category, topic, and conversation.
 
-- **From a web-based AI**: run `1 复制总结提示词`, paste the prompt into the conversation, copy the reply, then run `2 存入对话总结`.
-- **From Codex or Claude Code**: say "总结存档" (summarize and archive).
-- **To another web-based AI**: run `3 取出总结给别的AI`, enter a topic, and paste the result into the new conversation.
+- **From a web-based AI**: run `1 Copy summary prompt`, paste the prompt into the conversation, copy the reply, then run `2 Save summary`.
+- **From Codex or Claude Code**: say "archive a summary".
+- **To another web-based AI**: run `3 Copy summaries for another AI`, enter a topic, and paste the result into the new conversation.
 - A summary without a topic, title, or body is not saved. Only an identical body counts as a duplicate, and existing summaries are never overwritten.
-- To change categories or merge differently named topics, tell Codex or Claude Code "归类总结" (classify summaries). This does not change the summaries and can be undone.
+- To change categories or merge differently named topics, tell Codex or Claude Code to "sort the summaries". This does not change the summaries and can be undone.
 
-The built-in prompt is in Chinese and asks for a detailed, first-person record of how your thinking changed, with your own words quoted.
+The built-in prompt asks for a detailed, first-person record of how your thinking changed, with your own words quoted. To use your own version, save it as `summaries/summary-prompt.md` and keep the field names.
 
 ## Web page
 
-Double-click `打开知识库界面.command` to open the vault in your browser. You can browse topic pages, summaries, and rules, search and read original chats, copy content for another AI, and paste in a new summary.
+Double-click `Open AgentVault` to open the vault in your browser. You can browse topic pages, summaries, and rules, search and read original chats, copy content for another AI, and paste in a new summary.
 
 - Keep the terminal window open while you use it; closing it stops the page.
-- It is only reachable from this computer. It can add summaries but cannot change or delete anything, and it masks text that looks like a key.
+- It is only reachable from this computer. It can add summaries and switch the language, but cannot change or delete saved content, and it masks text that looks like a key.
 - The access key is stored in `index/web-ui.key`. Do not share an address containing `#key=`.
 
 ## Switching agents or accounts
@@ -84,15 +89,15 @@ Double-click `打开知识库界面.command` to open the vault in your browser. 
 Tell the new agent to continue something, for example "continue the travel plan". It runs `resume`, which first collects chats that just ended and then gathers progress on that subject across all agents, accounts, and folders. This works even if the previous account ran out of quota before it could hand over.
 
 ```sh
-python3 app/agentvault.py resume '旅行计划'
+python3 app/agentvault.py resume 'travel plan'
 ```
 
-- **Topic pages** (`knowledge/topics/`): one page per subject, with the current state, decisions, and next steps. Say "交接" (hand over) or "更新知识库" (update the vault) to update them.
+- **Topic pages** (`knowledge/topics/`): one page per subject, with the current state, decisions, and next steps. Say "hand over" or "update the vault" to update them.
 - **No lost updates**: if two agents update a page at once, the later one must read and merge the new version first. Older versions are kept.
-- **Your own words are protected**: an update that changes or removes the "我的补充" (my notes) section is rejected. Dropped content is pointed out.
-- **Correct once, applied everywhere**: say "记住，以后……" (remember, from now on…) to any agent, and the rule is shared with all of them. It is saved only if your original words can be found in a chat.
+- **Your own words are protected**: an update that changes or removes the "My notes" section is rejected. Dropped content is pointed out.
+- **Correct once, applied everywhere**: say "remember, from now on…" to any agent, and the rule is shared with all of them. It is saved only if your original words can be found in a chat.
 - **Quotes are checked**: quotes and message numbers on a topic page are looked up in the chats, with a warning if they are not found.
-- **Uncertain results say so**: passing mentions are listed separately and marked "没有把握" (not confident).
+- **Uncertain results say so**: passing mentions are listed separately and marked "Not confident".
 - **Missing data is reported**: you get a warning if a chat folder cannot be read or nothing has been collected for over a day.
 - **Test your search terms**: put the names you normally use in `config/search-cases.json`, then run `python3 app/agentvault.py check-search`.
 
@@ -113,10 +118,10 @@ The first line of the script points to Homebrew's Python 3.13. Change it if your
 
 ## Apps that can only read folders (such as Muse)
 
-Do not point these apps at the vault itself. Instead, add a line such as `"shared_copy_folder": "/Users/your-name/Documents/知识库副本"` to `config/config.json`. Each collection then copies the summaries, topic pages, and rules there.
+Do not point these apps at the vault itself. Instead, add a line such as `"shared_copy_folder": "/Users/your-name/Documents/Vault copy"` to `config/config.json`. Each collection then copies the summaries, topic pages, and rules there.
 
 - The folder must be new, empty, and outside AgentVault. Changes made in the copy do not affect the vault.
-- To send a summary back, put it in the copy's `写回` (write back) folder. Files in the wrong format are moved to `没存进去` (not saved) with the reason.
+- To send a summary back, put it in the copy's `inbox` folder. Files in the wrong format are moved to `not-saved` with the reason.
 - Original chats, drafts, manual notes, and configuration are not copied, and text that looks like a key is masked.
 - If Muse has Full Disk Access, add AgentVault to Settings → File system access → **Blocked folders**. Text that Muse reads is sent to Meta.
 
@@ -133,7 +138,7 @@ AgentVault does not scan dedicated credential files, browser data, plugin caches
 
 ## Cleaning old versions
 
-Nothing is cleaned automatically. `维护工具/清理旧版本.command` shows a preview and deletes only after you confirm. Deleted versions cannot be recovered.
+Nothing is cleaned automatically. `Clean old versions` shows a preview and deletes only after you confirm. Deleted versions cannot be recovered.
 
 - The latest version of every file, your summaries, manual notes, and any version cited in notes are always kept.
 - Older versions: everything from the last 2 days, one per day up to 30 days, then one per month.

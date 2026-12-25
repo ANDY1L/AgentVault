@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "language": "en",
   "collect_interval_seconds": 300,
   "database_interval_seconds": 86400,
   "min_free_bytes": 2147483648,

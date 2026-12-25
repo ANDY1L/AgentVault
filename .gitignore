@@ -10,14 +10,10 @@
 /docs/*
 !/docs/DESIGN.md
 !/docs/DESIGN.zh.md
-!/*.command
 !/app/
-!/维护工具/
+!/launchers/
 !/config/
 /config/*
 !/config/config.example.json
-!/对话总结/
-/对话总结/*
-!/对话总结/总结提示词.md
 __pycache__/
 .DS_Store

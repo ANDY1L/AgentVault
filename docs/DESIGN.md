@@ -30,7 +30,7 @@ flowchart TD
     A["Local Codex and Claude Code files"] -->|"collect every 5 min"| B["Raw archive: raw/"]
     B -->|"parse"| C["Readable chats: transcripts/"]
     B -->|"parse"| D["Search index: index/"]
-    W["Summaries from web-based AIs"] -->|"saved by the user"| E["Summaries: 对话总结/"]
+    W["Summaries from web-based AIs"] -->|"saved by the user"| E["Summaries: summaries/"]
     F["Topic pages and rules: knowledge/"]
     C --> G["resume and search"]
     D --> G
@@ -48,7 +48,8 @@ flowchart TD
 | `app/agentvault.py` | Collection, storage, parsing, retrieval, knowledge updates, backup, and the command line |
 | `app/knowledge_mcp.py` | MCP server over standard input/output, for apps such as Gemini |
 | `app/web_ui.py`, `app/web_ui.html` | Web page available only on this computer |
-| `*.command` | Double-click launchers for the programs above |
+| `launchers/`, `app/launch.sh` | Double-click launchers for the programs above |
+| `app/prompts/` | The summary prompt in English and Chinese |
 
 The code uses only the Python standard library, plus the system `zstd` program to read `.jsonl.zst` sessions. The main program is a single file, and each external backup includes a copy, so restoring does not require installing AgentVault.
 
@@ -59,7 +60,7 @@ The key distinction is between data that cannot be replaced and data that can be
 | Data | Location | Can it be rebuilt? |
 | --- | --- | --- |
 | Versions of original files | `raw/` | No |
-| Conversation summaries and their grouping | `对话总结/` | No |
+| Conversation summaries and their grouping | `summaries/` | No |
 | Topic pages, rules, manual notes | `knowledge/topics/`, `rules.json`, `manual/` | No |
 | Readable chats | `transcripts/` | Yes, from `raw/` |
 | Search index | `index/search.sqlite` | Yes, from `raw/` |
@@ -118,7 +119,7 @@ Each message keeps its original line number as `#m-line`, which topic pages and 
 | 0.5–1 | Similar wording |
 | 0 | Unrelated, or mentioned only in the body |
 
-Chinese text is compared by overlapping character pairs, so no dictionary is needed. Results that score 0 but mention the query are listed separately and marked "没有把握" (not confident), so an agent does not mistake a passing mention for an answer.
+Chinese text is compared by overlapping character pairs, so no dictionary is needed. Results that score 0 but mention the query are listed separately and marked "Not confident", so an agent does not mistake a passing mention for an answer.
 
 Full-text search scans for substrings rather than using a tokenized index. This works directly for Chinese, code, and paths, but takes longer as the archive grows.
 
@@ -138,7 +139,7 @@ The reader does not need to know which agent or account was used before. `check-
 Each save must state which version it is based on. If that version is out of date, the save is rejected and the agent must read and merge again. This is optimistic concurrency control: an agent may spend minutes editing a page, so holding a lock is impractical.
 
 - All older versions are kept, and entries missing from the new version are listed.
-- Changes to or removal of the user's "我的补充" (my notes) section are rejected.
+- Changes to or removal of the user's "My notes" section are rejected.
 - Dates, source paths, quotes, and message numbers are checked. Problems produce warnings but do not block the save.
 
 ### Rules: quote required
@@ -153,8 +154,14 @@ The check proves that the user said the words, not that the agent interpreted th
 | --- | --- | --- |
 | Codex, Claude Code | Local files, subject to the tool's own permissions | Expected to save through the command line |
 | MCP | Summaries, topic pages, active rules | New summaries |
-| Shared copy | The same content, as a copy with keys masked | Summaries placed in the `写回` (write back) folder |
-| Web page | All of the above plus original chats | New summaries |
+| Shared copy | The same content, as a copy with keys masked | Summaries placed in the `inbox` folder |
+| Web page | All of the above plus original chats | New summaries, language setting |
+
+### Two languages
+
+Each message is written as an English and Chinese pair, side by side in the code: `L("English", "中文")`. This keeps the main program a single file, so the restore tool works in both languages, and a test checks that both halves use the same values. The cost is longer lines, and a third language would need a different approach.
+
+Changing the language never touches saved content. Folder names are fixed by how the vault began, and headers such as `Topic` and `主题` are both accepted. Internally the program uses the Chinese field names, because the first vaults were stored that way.
 
 ## 8. Security and privacy
 
@@ -195,7 +202,7 @@ Cleaning is the only operation that deletes from the raw archive. It requires a 
 
 ## 11. Known limits
 
-- Collection and scheduling support macOS only, and the interface is Chinese only.
+- Collection and scheduling support macOS only.
 - Only Codex and Claude Code are collected automatically. Web-based conversations need a manually saved summary.
 - Parsing depends on the internal file formats of both tools. If a format changes, the originals are still saved, but readable content may be incomplete until the parser is updated.
 - `resume` expands at most 3 chats and uses what the AI said to find chats only when nothing else matches. For important matters, try several names and check with `search`.
@@ -205,7 +212,7 @@ Cleaning is the only operation that deletes from the raw archive. It requires a 
 
 ## 12. Tests
 
-There are 45 tests, using Python's built-in `unittest` and temporary folders. They do not read real chats. They cover collection and restore, concurrent updates, quote checks, cleaning safeguards, MCP access limits, and web page access control.
+There are 52 tests, using Python's built-in `unittest` and temporary folders. They do not read real chats. They cover collection and restore, concurrent updates, quote checks, cleaning safeguards, MCP access limits, web page access control, and both languages.
 
 ```sh
 python3 -m unittest discover -s app/tests
