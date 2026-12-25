@@ -45,6 +45,8 @@ class KnowledgeServer(unittest.TestCase):
         self.assertIn("总结/买车.md", self.call("search_knowledge", query="特斯拉 model")[0])
         self.assertIn("主题页/OPT.md", self.call("search_knowledge", query="工作许可进展")[0])
         self.assertIn("没有找到", self.call("search_knowledge", query="滑雪")[0])
+        self.assertIn("没有把握", self.call("search_knowledge", query="已付款")[0])
+        self.assertNotIn("没有把握", self.call("search_knowledge", query="工作许可")[0])
         first, _ = self.call("read_document", id="总结/买车.md")
         self.assertIn("offset=20000", first)
         self.assertNotIn("还没读完", self.call("read_document", id="总结/买车.md", offset=20000)[0])
@@ -62,8 +64,23 @@ class KnowledgeServer(unittest.TestCase):
             self.assertNotIn("机密", text)
         self.assertEqual(before, {p: p.read_bytes() for p in self.vault.rglob("*") if p.is_file()})
 
+    def test_saving_only_adds(self):
+        before = {p: p.read_bytes() for p in self.vault.rglob("*") if p.is_file() and p.name != "目录.md"}
+        note = "---\n主题: ../../config\n标题: 新想法\n来源: Gemini\n---\n\n我想到「先租房」。"
+        text, failed = self.call("save_summary", markdown=note)
+        self.assertFalse(failed, text)
+        self.assertIn("之前已经存过", self.call("save_summary", markdown=note)[0])
+        added = {p for p in self.vault.rglob("*.md") if p.is_file()} - set(before) - {self.vault / "对话总结/目录.md"}
+        self.assertEqual([p.parent for p in added], [self.vault / "对话总结"])
+        self.assertEqual(before, {p: p.read_bytes() for p in before})
+        self.assertIn("新想法", self.call("search_knowledge", query="先租房")[0])
+        for bad in [note + "sk-ant-" + "b" * 40, note + "长" * mcp.av.SUMMARY_LIMIT]:
+            self.assertTrue(self.call("save_summary", markdown=bad)[1])
+        self.assertIn("save_summary", self.call("summary_format")[0])
+
     def test_bad_requests_get_errors_not_crashes(self):
         self.assertTrue(self.call("search_knowledge")[1])
+        self.assertTrue(self.call("save_summary", markdown="没有格式")[1])
         self.assertTrue(self.call("search_knowledge", query="x", limit=99)[1])
         self.assertTrue(self.call("read_document", id="总结/买车.md", offset=-1)[1])
         self.assertIn("error", mcp.respond({"id": 1, "method": "tools/call", "params": {"name": "delete"}}))
@@ -77,7 +94,8 @@ class KnowledgeServer(unittest.TestCase):
         self.assertEqual(len(replies), 3)
         self.assertEqual(replies[0]["result"]["protocolVersion"], "2025-06-18")
         self.assertEqual(replies[1]["error"]["code"], -32700)
-        self.assertEqual([t["name"] for t in replies[2]["result"]["tools"]], ["list_topics", "search_knowledge", "read_document"])
+        self.assertEqual([t["name"] for t in replies[2]["result"]["tools"]], ["list_topics", "search_knowledge", "read_document", "summary_format", "save_summary"])
+        self.assertEqual([t["name"] for t in replies[2]["result"]["tools"] if not t["annotations"]["readOnlyHint"]], ["save_summary"])
 
 
 if __name__ == "__main__":
