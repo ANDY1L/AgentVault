@@ -52,6 +52,7 @@ Double-click a file in the `launchers` folder:
 | `1 Copy summary prompt` | Copy the prompt to paste into an AI conversation |
 | `2 Save summary` | Save the summary on the clipboard |
 | `3 Copy summaries for another AI` | Copy topic pages and summaries on a topic |
+| `4 Import ChatGPT chats` | Import complete chats from ChatGPT's official export |
 | `Collect now`, `Back up now` | Collect chats, or back up to the external drive |
 | `Show status`, `Verify archive`, `Verify backup` | Check that everything is in order |
 | `Clean old versions` | Preview old versions, then delete them if you confirm |
@@ -75,6 +76,20 @@ The `summaries/` folder holds one Markdown summary per conversation. Its `index.
 - To change categories or merge differently named topics, tell Codex or Claude Code to "sort the summaries". This does not change the summaries and can be undone.
 
 The built-in prompt asks for a detailed, first-person record of how your thinking changed, with your own words quoted. To use your own version, save it as `summaries/summary-prompt.md` and keep the field names.
+
+## Importing complete ChatGPT chats
+
+A summary leaves things out. To keep the original words, import ChatGPT's official export:
+
+1. In ChatGPT, open Settings → Data controls → Export data. The link can take days to arrive and expires after 24 hours.
+2. Download the ZIP. If there are several, download them all. You do not need to unpack them; if Safari has already done so, choose the folder instead.
+3. Run `4 Import ChatGPT chats` and choose the files, or run `python3 app/agentvault.py import-chats FILE.zip`.
+
+- Every file in the ZIP is archived unchanged and never removed by "Clean old versions", including images and your account details (such as your email address). Each chat also becomes searchable.
+- At the end you see how many chats were new, updated, or already saved, and a list of anything that could not be read.
+- You can import a newer export at any time. Nothing is duplicated, and earlier versions of a chat are kept.
+- If you edited a question or asked for another answer, the version ChatGPT shows comes first. The others are kept: at the end of the readable file, under "Other versions", and with a label on the web page.
+- ChatGPT's export leaves out deleted chats and some tool messages, and this import is not automatic. Group chats are archived but not searchable yet. Claude and Gemini exports are not supported yet.
 
 ## Web page
 
@@ -172,6 +187,9 @@ python3 app/agentvault.py collect
 # Collect and back up to the external drive
 python3 app/agentvault.py backup
 
+# Import complete chats from ChatGPT's official export
+python3 app/agentvault.py import-chats ~/Downloads/export.zip
+
 # Search the full text of chats
 python3 app/agentvault.py search 'keyword'
 
@@ -196,6 +214,8 @@ python3 app/agentvault.py uninstall
 Candidate notes are selected by rules. They do not capture everything implied in a chat or prove that an assistant's statement was true, so check the original when it matters. AgentVault does not back up your project code, Git repositories, or development environment.
 
 ## Credits
+
+The ChatGPT import follows ideas from [chatgpt-exporter](https://github.com/pionxzh/chatgpt-exporter) (MIT; 2,996 stars) and [omnilogue](https://github.com/jhlee0409/omnilogue) (MIT; 2,387 stars), both as of 2026-12-26: rebuilding a chat from its tree of messages, reading exports split into several files, and listing what could not be read.
 
 Several ideas come from [obsidian-second-brain](https://github.com/eugeniughelbur/obsidian-second-brain) (MIT; 5,783 stars as of 2026-12-24): measure search quality before changing it, weight names above body text, admit when there is no answer, and distinguish what the user actually said. The code here was written separately.
 

@@ -61,6 +61,20 @@
 - “搜索聊天”会同时搜索总结，并排在前面。粘贴过的总结提示词不会混进结果。
 - 想换类别，或把名字不同的同一件事放到一起，对 Codex 或 Claude Code 说“归类总结”。归类记在 `对话总结/归类.json`，不改总结原文，可以撤销。
 
+## 导入 ChatGPT 的完整聊天
+
+总结会漏掉内容。想留下原话，就导入 ChatGPT 官方导出的文件：
+
+1. 在 ChatGPT 里打开 设置 → Data controls → Export data。下载链接可能要等几天，收到后 24 小时内有效。
+2. 下载 ZIP，有好几个就都下载，不用解压。如果 Safari 已经自动解压，选那个文件夹也可以。
+3. 双击 **4 导入ChatGPT聊天.command**，按提示选中文件；有好几个就一起选。
+
+- ZIP 里的每个文件都会原样存档，“清理旧版本”也不会删它们，包括图片和你的账号资料（如邮箱）；每个聊天都能搜索。
+- 最后会告诉你新存了多少、更新了多少、哪些没读到。
+- 以后可以再导入新的 ZIP，不会存成两份，聊天的旧版本也会保留。
+- 改过的问题、重新生成的回答：先显示 ChatGPT 页面上的那个版本，其他版本也留着，在可读文件里放在最后的“其他版本”，在网页界面里会有标注。
+- 官方导出不包含已删除的聊天，也会略去部分工具消息。导入不会自动进行。群聊会存档，但还不能搜索。目前还不支持 Claude 和 Gemini 的导出文件。
+
 ## 用网页界面浏览
 
 双击 **打开知识库界面.command**，浏览器会打开“我的知识库”：浏览主题页、对话总结和规则，搜索并阅读聊天原文，复制内容给别的 AI，也能粘贴存入新总结。
@@ -198,6 +212,9 @@ python3 app/agentvault.py collect
 # 立即采集并外置备份，不受季度限制
 python3 app/agentvault.py backup
 
+# 导入 ChatGPT 官方导出的完整聊天
+python3 app/agentvault.py import-chats ~/Downloads/导出文件.zip
+
 # 搜索完整聊天中的文字
 python3 app/agentvault.py search '你要找的关键词'
 
@@ -226,6 +243,8 @@ python3 app/agentvault.py uninstall
 项目接手资料展示最近会话与原文片段，不声称代码已经完成或测试通过。继续开发还需要独立备份项目代码、Git 仓库、交付文件和必要环境说明。
 
 ## 借鉴了谁
+
+ChatGPT 导入功能借鉴了 [chatgpt-exporter](https://github.com/pionxzh/chatgpt-exporter)（MIT 许可，2,996 Star）和 [omnilogue](https://github.com/jhlee0409/omnilogue)（MIT 许可，2,387 Star）的思路，Star 数查询于 2026-12-26：把分叉的聊天排回正确顺序、读完拆开的多个文件、列出没读到的内容。
 
 “先量一量找得准不准，再改”、名字比正文更重要、没有答案时要承认、怎样分清一句话是不是用户说的，这些做法借鉴自 [obsidian-second-brain](https://github.com/eugeniughelbur/obsidian-second-brain)（MIT 许可，2026-12-24 查询时 5,783 Star）。只借鉴思路，代码是按本项目的数据重新写的。
 

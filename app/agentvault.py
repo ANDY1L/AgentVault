@@ -19,6 +19,7 @@ try:
 except ImportError:
     fcntl = None
 import gzip
+import errno
 import hashlib
 import html
 import io
@@ -35,6 +36,7 @@ import tempfile
 import time
 import unicodedata
 import uuid
+import zipfile
 from urllib.parse import quote, unquote
 
 VERSION = "1.0.0"
@@ -243,6 +245,10 @@ class PackedObjects:
         return row[0]
 
 
+class DiskFull(RuntimeError):
+    pass
+
+
 def put_stream(stream, store, limit=None):
     """Content-addressed chunks; source bytes are losslessly reconstructible."""
     chunks, total, whole = [], 0, hashlib.sha256()
@@ -258,7 +264,7 @@ def put_stream(stream, store, limit=None):
         exists = store.has(key) if packed else obj.exists()
         if not exists:
             if shutil.disk_usage(store.root if packed else store).free < config().get("min_free_bytes", 2 * 1024**3):
-                raise RuntimeError(L("Not enough free space on the target disk. Nothing more was added; existing versions are kept.", "目标磁盘剩余空间不足；已停止新增数据，已有版本保留。"))
+                raise DiskFull(L("Not enough free space on the target disk. Nothing more was added; existing versions are kept.", "目标磁盘剩余空间不足；已停止新增数据，已有版本保留。"))
             encoded = gzip.compress(data, compresslevel=1, mtime=0)
             if packed:
                 store.put(key, encoded)
@@ -370,7 +376,7 @@ def is_database(path):
 
 def discover(cfg, problems):
     result, seen = [], set()
-    for source in cfg["sources"]:
+    for source in cfg.get("sources", []):
         if not source.get("enabled", True):
             continue
         root = Path(source["root"]).expanduser().resolve()
@@ -506,8 +512,50 @@ def native_item(item):
     return "tool", render(item), typ
 
 
+def chatgpt_text(content):
+    """The words of one ChatGPT message. Everything else in it stays in the raw archive."""
+    typ = content.get("content_type", "")
+    if typ == "thoughts":
+        return "\n\n".join(str(x.get("content") or x.get("summary") or "") for x in content.get("thoughts") or [] if isinstance(x, dict))
+    if not isinstance(content.get("parts"), list):
+        return str(next((content[k] for k in ["text", "result", "content"] if isinstance(content.get(k), str)), None) or render(content))
+    out = []
+    for part in content["parts"]:
+        if isinstance(part, dict):
+            files = pointers(part)
+            out += [L(f"[Image or attachment: {x}]", f"[图片或附件：{x}]") for x in dict.fromkeys((ATTACHED.findall(f) or [f])[0] for f in files)]
+            words = part.get("text")
+            out.append(words if isinstance(words, str) else "" if files else render(part))
+        else:
+            out.append(render(part))
+    text = re.sub("\ue200([^\ue200\ue201]*)\ue201", marked, "\n\n".join(x for x in out if x))
+    return re.sub("[\ue200-\ue20f]", "", text)
+
+
+def normalize_chatgpt(obj):
+    message = (obj.get("node") or {}).get("message") if obj.get("type") == "chatgpt-message" else None
+    if not isinstance(message, dict) or not isinstance(message.get("content"), dict):
+        return None
+    content, meta = message["content"], message.get("metadata") if isinstance(message.get("metadata"), dict) else {}
+    author = message.get("author")
+    role = str((author.get("role") if isinstance(author, dict) else author) or "unknown")
+    typ, text = str(content.get("content_type", "")), chatgpt_text(content)
+    if meta.get("is_visually_hidden_from_conversation") or typ in {"user_editable_context", "model_editable_context"}:
+        role = "context"
+    elif typ in {"thoughts", "reasoning_recap"}:
+        role = "recorded-reasoning"
+    elif role == "assistant" and message.get("recipient") not in {None, "all"}:
+        role = "tool"
+    names = [re.sub(r"\s+", " ", str(a["name"])) for a in (meta.get("attachments") if isinstance(meta.get("attachments"), list) else []) if isinstance(a, dict) and a.get("name")] if role == "user" else []
+    if names:
+        text += "\n\n" + L("[Attached: ", "[附件：") + ", ".join(names) + L("]", "]")
+    return role, text.strip(), typ if obj.get("current", True) else ASIDE
+
+
 def normalize(obj, tool, response_roles):
     typ = obj.get("type", "unknown")
+    if tool == "chatgpt":
+        return normalize_chatgpt(obj)
     if tool == "claude-code":
         msg = obj.get("message")
         if typ in {"user", "assistant"} and isinstance(msg, dict):
@@ -568,6 +616,50 @@ def normalize(obj, tool, response_roles):
     if typ in {"compacted", "context_compaction"}:
         return "context", render(p), subtype
     return None
+
+
+ATTACHED = re.compile(r"(?<![A-Za-z0-9])file[-_](?!service\b)[A-Za-z0-9]+")
+
+
+def pointers(value):
+    """Every asset_pointer inside a message part. Voice messages nest them."""
+    if isinstance(value, dict):
+        return [x for k, v in value.items() for x in ([v] if k == "asset_pointer" and isinstance(v, str) else pointers(v))]
+    return [x for v in value for x in pointers(v)] if isinstance(value, list) else []
+
+
+def attached(message):
+    """IDs of the images, recordings and files that one ChatGPT message refers to."""
+    meta = message.get("metadata")
+    files = meta.get("attachments") if isinstance(meta, dict) else None
+    refs = pointers(message.get("content")) + [a.get("id") for a in (files if isinstance(files, list) else []) if isinstance(a, dict)]
+    return {x for ref in refs if isinstance(ref, str) for x in ATTACHED.findall(ref)[:1]}
+
+
+ADDED_LABEL = re.compile(r"^\[(?:Attached: |Image or attachment: |附件：|图片或附件：).*\]$", re.M)
+
+
+def without_labels(text):
+    """File names and labels that this program adds to a message are not the user's words."""
+    return ADDED_LABEL.sub("", text).strip()
+
+
+def marked(m):
+    """ChatGPT puts names, links and citations between private characters."""
+    kind, *rest = m.group(1).split("\ue202")
+    if kind == "entity":
+        try:
+            return str(json.loads(rest[0])[1])
+        except (ValueError, IndexError, TypeError, KeyError):
+            pass
+    if kind == "url" and len(rest) > 1:
+        return f"{rest[0]} ({rest[1]})"
+    if kind in {"cite", "filecite", "image_group", "genui"}:
+        return ""
+    return " ".join(x for x in rest if not re.fullmatch(r"turn\d+\w*", x))
+
+
+ASIDE = "other-version"  # a question or answer that ChatGPT keeps but does not show
 
 
 def whole_characters(value):
@@ -675,7 +767,7 @@ def mark_copies(conn):
 
 def apply_names(conn, cfg):
     """Codex lists the names shown in its sidebar in a separate file."""
-    for source in cfg["sources"]:
+    for source in cfg.get("sources", []):
         index = Path(source["root"]).expanduser() / "session_index.jsonl"
         if source["tool"] != "codex" or not index.is_file():
             continue
@@ -753,7 +845,7 @@ def parse_conversation(rev, conn, asset_refs):
     output = VAULT / transcript
     output.parent.mkdir(parents=True, exist_ok=True)
     temp_output = output.with_suffix(".md.building")
-    metadata = {"project": L("Unknown project", "未识别项目"), "title": "", "session_id": Path(rev["relative_path"]).name.replace(".jsonl.zst", "").replace(".jsonl", ""), "account_label": "unknown"}
+    metadata = {"project": L("Unknown project", "未识别项目"), "title": "", "session_id": Path(rev["relative_path"]).name.replace(".jsonl.zst", "").replace(".jsonl", ""), "account_label": rev.get("account_label", "unknown")}
     # hidden stays NULL until mark_copies has compared the chat, so an interrupted run is finished later.
     hidden, ai_title, first_meta = "subagent" if "/subagents/" in rev["relative_path"] else "", "", True
     response_roles = set()
@@ -795,6 +887,8 @@ def parse_conversation(rev, conn, asset_refs):
                     metadata["session_id"] = str(obj["sessionId"])
                     if "/subagents/" in rev["relative_path"]:
                         metadata["session_id"] += "/" + Path(rev["relative_path"]).stem
+                if typ == "chatgpt-chat":
+                    metadata.update(project="ChatGPT", title=str(obj["chat"].get("title") or ""), session_id=str(obj["id"]))
                 if typ == "custom-title":
                     metadata["title"] = str(obj.get("customTitle", ""))
                 if typ == "ai-title":
@@ -811,7 +905,7 @@ def parse_conversation(rev, conn, asset_refs):
         try:
             conn.execute("DELETE FROM sessions WHERE id=?", (sid,))
             conn.execute("INSERT INTO sessions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (sid, rev["tool"], metadata["session_id"], metadata["project"], metadata["title"], last_ts, transcript.as_posix(), rev["relative_path"], rev["sha256"], count, 0, errors, metadata["account_label"], hidden or None, PARSER))
-            message_count = 0
+            message_count, asides = 0, []
             with temp_output.open("w", encoding="utf-8") as md, open_records(local) as records:
                 md.write(L(f"# Full readable chat: {rev['tool']}\n\nSession: `{metadata['session_id']}`\n\nProject: `{metadata['project']}`\n\nSource: `{rev['relative_path']}`\n\nOriginal version SHA-256: `{rev['sha256']}`\n\nThis view was converted record by record by a program; no model rewrote it. Encoded media, encrypted fields, request metadata, and other non-chat events are kept in the original snapshot. Anything missing from the source cannot be recovered. Message numbers match line numbers in the original JSONL.\n\n", f"# {rev['tool']} 完整可读聊天\n\n会话：`{metadata['session_id']}`\n\n项目：`{metadata['project']}`\n\n来源：`{rev['relative_path']}`\n\n原始版本 SHA-256：`{rev['sha256']}`\n\n这是程序逐条转换的可读视图，没有让模型改写聊天。媒体编码、加密字段、请求元数据及其他非聊天事件保存在原始快照；源数据中没有的内容无法恢复。消息编号与原始 JSONL 行号一致。\n\n"))
                 for seq, line in enumerate(records, 1):
@@ -831,16 +925,22 @@ def parse_conversation(rev, conn, asset_refs):
                     if not text:
                         continue
                     message_count += 1
-                    md.write(f'<a id="m-{seq}"></a>\n\n## {seq} · {role} · {ts}\n\n{text}\n\n')
+                    written = f'<a id="m-{seq}"></a>\n\n## {seq} · {role} · {ts}\n\n{text}\n\n'
+                    if kind == ASIDE:
+                        asides.append(written)
+                    else:
+                        md.write(written)
                     # Search indexes human dialogue and tools. Context payloads remain in Markdown/raw.
                     if role in {"user", "assistant", "tool", "attachment", "system"}:
                         conn.execute("INSERT INTO messages VALUES (?,?,?,?,?,?)", (sid, seq, role, text, ts, kind))
-                    own = typed(text) if role == "user" else text
+                    own = without_labels(typed(text)) if role == "user" else text
                     if role == "user" and own and not metadata["title"]:
                         metadata["title"] = masked(re.sub(r"\s+", " ", own))[:100]
                     for category, status, evidence in knowledge_candidates(own, role):
                         key = digest(sid + str(seq) + category + evidence)[:24]
                         conn.execute("INSERT OR REPLACE INTO candidates VALUES (?,?,?,?,?,?,?)", (key, sid, seq, category, status, evidence, ts))
+                if asides:
+                    md.write(L("# Other versions\n\nThese questions or answers have another version, and ChatGPT showed that one when the chat was exported.\n\n", "# 其他版本\n\n这些问题或回答还有另一个版本；导出时，ChatGPT 页面显示的是那一个。\n\n") + "".join(asides))
                 md.write(L("## Original events\n\n", "## 原始事件清单\n\n") + "\n".join(L(f"- `{k}`: {v}", f"- `{k}`：{v}") for k, v in sorted(types.items())))
                 md.write(L(f"\n\nValid JSON records: {count}; readable entries: {message_count}; malformed lines: {errors}; unfinished lines: {pending}. All original bytes are kept.\n", f"\n\n有效 JSON 记录：{count}；可读条目：{message_count}；格式错误行：{errors}；尚未写完整的行：{pending}。原始字节均保留。\n"))
             os.chmod(temp_output, 0o600)
@@ -936,11 +1036,11 @@ def status_write(status):
     rows.extend("- " + e for e in status.get("errors", []))
     if not status.get("errors"):
         rows.append(L("None.", "无。"))
-    rows.extend(["", L("## Coverage and limits", "## 覆盖范围与限制"), "", L("Sources include local Codex sessions (with zstd-compressed originals), consistent snapshots of session databases, attachments, and memories, and Claude Code projects, file history, plans, paste cache, downloads, rules, and memories. Dedicated credential files, browser settings, plugin caches, and arbitrary project folders are not collected.", "备份来源包括本机 Codex 的会话（含 zstd 压缩原件）、会话相关数据库的一致性快照、附件及记忆；Claude Code 的 projects、文件历史、计划、粘贴缓存、下载、规则及记忆。专用登录凭据、浏览器配置、插件缓存和任意项目代码目录不在采集范围。"), "", L("The readable view keeps chat and tool text that can be extracted. Embedded media, request metadata, and unrecognized events stay in the original archive. Data that the source tool never saved, deleted, or cut off cannot be recovered, and cloud-only records are not fetched.", "可读视图保留可提取的聊天和工具文字；内嵌媒体、请求元数据及未识别事件仍在原始档案中。系统无法恢复源工具未保存、已删除或已截断的数据，也不获取云端独有记录。"), "", L("The original archive only gains versions and keeps files whose source was deleted. Knowledge candidates are not summarized by a model or independently verified.", "原始档案只增补版本，不随来源删除而删除。知识候选未经过模型语义总结或独立事实验证。"), ""])
+    rows.extend(["", L("## Coverage and limits", "## 覆盖范围与限制"), "", L("Sources include local Codex sessions (with zstd-compressed originals), consistent snapshots of session databases, attachments, and memories, and Claude Code projects, file history, plans, paste cache, downloads, rules, and memories. ChatGPT chats are included when you import an official export. Dedicated credential files, browser settings, plugin caches, and arbitrary project folders are not collected.", "备份来源包括本机 Codex 的会话（含 zstd 压缩原件）、会话相关数据库的一致性快照、附件及记忆；Claude Code 的 projects、文件历史、计划、粘贴缓存、下载、规则及记忆。ChatGPT 聊天在你导入官方导出后收入。专用登录凭据、浏览器配置、插件缓存和任意项目代码目录不在采集范围。"), "", L("The readable view keeps chat and tool text that can be extracted. Embedded media, request metadata, and unrecognized events stay in the original archive. Data that the source tool never saved, deleted, or cut off cannot be recovered, and cloud-only records are not fetched.", "可读视图保留可提取的聊天和工具文字；内嵌媒体、请求元数据及未识别事件仍在原始档案中。系统无法恢复源工具未保存、已删除或已截断的数据，也不获取云端独有记录。"), "", L("The original archive only gains versions and keeps files whose source was deleted. Knowledge candidates are not summarized by a model or independently verified.", "原始档案只增补版本，不随来源删除而删除。知识候选未经过模型语义总结或独立事实验证。"), ""])
     atomic(VAULT / "STATUS.md", "\n".join(rows))
     notes = load_notes()
     page = L('''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AgentVault</title><style>body{font:17px/1.7 -apple-system,BlinkMacSystemFont,sans-serif;background:#f6f4ed;color:#23352d;max-width:760px;margin:48px auto;padding:0 24px}h1{font-size:38px;margin-bottom:0}h2{margin-top:36px}.sub,.note{color:#56675b}.box{background:white;padding:8px 24px;border-radius:14px;margin:16px 0}a{color:#176a51}li{margin:10px 0}.note{font-size:15px}</style><h1>AgentVault</h1><p class="sub">A notebook shared by you and all your AIs</p>''', '''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AgentVault 本地知识库</title><style>body{font:17px/1.7 -apple-system,BlinkMacSystemFont,sans-serif;background:#f6f4ed;color:#23352d;max-width:760px;margin:48px auto;padding:0 24px}h1{font-size:38px;margin-bottom:0}h2{margin-top:36px}.sub,.note{color:#56675b}.box{background:white;padding:8px 24px;border-radius:14px;margin:16px 0}a{color:#176a51}li{margin:10px 0}.note{font-size:15px}</style><h1>AgentVault</h1><p class="sub">你和所有 AI 共用的笔记本</p>''')
-    page += L(f'<p><b>{counts.get("sessions",0):,}</b> Codex and Claude Code chats saved automatically, and <b>{len(notes)}</b> conversation summaries. Last automatic save: {local(status["finished_at"]) if status.get("finished_at") else "not finished yet"}.</p>', f'<p>已自动保存 <b>{counts.get("sessions",0):,}</b> 份 Codex 和 Claude Code 聊天记录，存有 <b>{len(notes)}</b> 份对话总结。最近一次自动保存：{local(status["finished_at"]) if status.get("finished_at") else "尚未完成"}。</p>')
+    page += L(f'<p><b>{counts.get("sessions",0):,}</b> AI chats saved, and <b>{len(notes)}</b> conversation summaries. Last automatic save: {local(status["finished_at"]) if status.get("finished_at") else "not finished yet"}.</p>', f'<p>已保存 <b>{counts.get("sessions",0):,}</b> 份 AI 聊天记录，存有 <b>{len(notes)}</b> 份对话总结。最近一次自动保存：{local(status["finished_at"]) if status.get("finished_at") else "尚未完成"}。</p>')
     if status.get("errors"):
         page += L(f'<div class="box"><p><b>⚠️ The last save was incomplete.</b> Problems: {len(status["errors"])}. {html.escape(status["errors"][0][:200])}. See <a href="STATUS.md">system status</a>, or show this message to Codex or Claude Code.</p></div>', f'<div class="box"><p><b>⚠️ 最近一次没有存全</b>，有 {len(status["errors"])} 个问题：{html.escape(status["errors"][0][:200])}。看<a href="STATUS.md">系统状态</a>，或把这句话告诉 Codex 或 Claude Code。</p></div>')
     page += L('<p><a href="./">Open the AgentVault folder</a>. The files to double-click are in its <a href="launchers/">launchers</a> folder. A text window opens when you use one; you can close it when it is done.</p>', '<p><a href="./">打开 AgentVault 文件夹</a>。下面说的“双击”，是指在 Mac 的“访达”里找到「文稿 → AgentVault」，用鼠标快速点两下那个文件。弹出的文字窗口是正常的，看完可以关掉。</p>')
@@ -991,13 +1091,13 @@ def collect(force=False, rebuild=False, auto_backup=True, databases=False):
     catalogue_path = VAULT / "raw/catalogue.json"
     catalogue = read_json(catalogue_path, {})
     report = {"version": VERSION, "started_at": now(), "errors": [], "updated_sources": 0, "parsed_sessions": 0, "partial_lines": 0, "source_roots": []}
-    for source in cfg["sources"]:
+    for source in cfg.get("sources", []):
         root = Path(source["root"]).expanduser()
         report["source_roots"].append({"tool": source["tool"], "root": str(root), "exists": root.exists()})
         if source.get("enabled", True) and not root.exists():
             report["errors"].append(L(f"Source is not accessible: {source['tool']} {root}", f"来源不可访问：{source['tool']} {root}"))
     sources = discover(cfg, report["errors"])
-    for source in cfg["sources"]:
+    for source in cfg.get("sources", []):
         root = Path(source["root"]).expanduser().resolve()
         known = sum(x["kind"] == "conversation" and x["tool"] == source["tool"] and x["root"] == str(root) for x in catalogue.values())
         if source.get("enabled", True) and known and not report["errors"] and not any((root / x).is_dir() for x in ["sessions", "archived_sessions", "projects"]):
@@ -1111,6 +1211,252 @@ def collect(force=False, rebuild=False, auto_backup=True, databases=False):
         report["external_backup"] = read_json(VAULT / "index/external-backup.json", report["external_backup"])
         status_write(report)
     return report
+
+
+# ChatGPT's official data export. A chat is a tree: editing a question or asking for
+# another answer starts a new branch. Ideas from chatgpt-exporter and omnilogue (MIT).
+CHAT_FILE = re.compile(r"conversations(-\d+)?\.json")
+CHAT_FILE_LIMIT = 4 * 1024**3
+
+
+@contextlib.contextmanager
+def export_members(path):
+    """[(name, size, open)] of an export: the ZIP as downloaded, its unpacked folder, or one JSON file."""
+    if path.is_dir():
+        yield [(p.relative_to(path).as_posix(), p.stat().st_size, lambda p=p: p.open("rb")) for p in walk_files(path)]
+    elif zipfile.is_zipfile(path):
+        with zipfile.ZipFile(path) as z:
+            yield [(i.filename, i.file_size, lambda i=i: z.open(i)) for i in z.infolist() if not i.is_dir()]
+    elif path.suffix.lower() == ".json":
+        yield [(path.name, path.stat().st_size, lambda: path.open("rb"))]
+    else:
+        raise ValueError(L(f"Not a ChatGPT export: {path.name}. Choose the ZIP file you downloaded. If it is a ZIP, the download may be incomplete", f"这不是 ChatGPT 导出文件：{path.name}。请选择下载下来的 ZIP；如果它就是 ZIP，可能没有下载完整"))
+
+
+def utc(stamp):
+    """ChatGPT writes seconds since 1970; some exports write milliseconds or text."""
+    try:
+        if isinstance(stamp, str) and not re.fullmatch(r"[\d.]+", stamp):
+            when = dt.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        else:
+            seconds = float(stamp)
+            when = dt.datetime.fromtimestamp(seconds / 1000 if seconds > 1e11 else seconds, dt.timezone.utc)
+        return when.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    except (TypeError, ValueError, OverflowError, OSError):
+        return ""
+
+
+def chat_time(chat):
+    """The latest time anywhere in a chat: its own update time may be missing."""
+    messages = [n["message"] for n in chat["mapping"].values() if isinstance(n, dict) and isinstance(n.get("message"), dict)]
+    return max(utc(x) for x in [chat.get("update_time"), chat.get("create_time"), *(m.get("create_time") for m in messages)])
+
+
+def chatgpt_lines(chat, cid):
+    """One JSON line for the chat and one per message. A reply always follows what it answers."""
+    nodes = {k: v for k, v in chat["mapping"].items() if isinstance(v, dict)}
+    placed = {}  # id: (time, depth)
+    for start in nodes:
+        path, at = {}, start
+        while at in nodes and at not in placed and at not in path:
+            path[at] = True
+            at = nodes[at].get("parent")
+        time_, depth = placed.get(at, ("", -1))
+        for at in reversed(path):
+            message = nodes[at].get("message")
+            time_, depth = max(time_, utc(message.get("create_time")) if isinstance(message, dict) else ""), depth + 1
+            placed[at] = time_, depth
+    order = sorted(nodes, key=lambda k: (*placed[k], k))
+    parents = {v.get("parent") for v in nodes.values()}
+    at = chat.get("current_node")
+    if at not in nodes:
+        at = next((k for k in reversed(order) if k not in parents), None)
+    shown = set()
+    while at in nodes and at not in shown:
+        shown.add(at)
+        at = nodes[at].get("parent")
+    rows = [{"type": "chatgpt-chat", "id": cid, "timestamp": utc(chat.get("create_time")), "chat": {k: v for k, v in chat.items() if k != "mapping"}}]
+    rows += [{"type": "chatgpt-message", "id": k, "timestamp": placed[k][0], "current": k in shown, "node": nodes[k]} for k in order]
+    return "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows).encode("ascii")
+
+
+def archive_bytes(stream, source, catalogue, latest=True):
+    """Store one imported file or chat. Returns True when these bytes were not the newest saved version."""
+    entry = put_stream(stream, VAULT / "raw/objects")
+    old = catalogue.get(source["id"])
+    if old and old["sha256"] == entry["sha256"]:
+        return False
+    rev = {**source, **entry, "path": "", "captured_at": now()}
+    revpath = Path("raw/revisions") / source["id"] / (entry["sha256"] + ".json")
+    if latest or not (VAULT / revpath).exists():
+        write_json(VAULT / revpath, rev)
+    if latest:
+        catalogue[source["id"]] = {**rev, "revision": revpath.as_posix()}
+    return True
+
+
+def saved_messages(row):
+    """IDs of the messages in the saved version of an imported chat."""
+    data = b"".join(object_bytes(VAULT / "raw/objects", key) for key in row["chunks"])
+    return {r["id"] for r in map(json.loads, data.splitlines()) if r["type"] == "chatgpt-message"}
+
+
+def chat_rows(opened, size):
+    if size > CHAT_FILE_LIMIT:
+        raise ValueError(L("too large", "文件太大"))
+    with opened() as f:
+        rows = json.load(f)
+    if not isinstance(rows, list):
+        raise ValueError(L("not a list of chats", "不是聊天列表"))
+    if any(isinstance(r, dict) and "chat_messages" in r for r in rows):
+        raise ValueError(L("this is a Claude export, which cannot be imported yet", "这是 Claude 的导出，目前还不能导入"))
+    return rows
+
+
+def is_chat(row):
+    return isinstance(row, dict) and isinstance(row.get("mapping"), dict)
+
+
+def look_at_export(path):
+    """Read an export without saving anything: what it holds, and what is wrong with it."""
+    found = {"path": path, "chats": 0, "read": [], "names": set(), "listed": set(), "account": "", "newest": "", "part": False, "left_out": [], "problems": [], "unsearchable": []}
+    with export_members(path) as members:
+        for name, size, opened in members:
+            base = Path(name).name
+            if path.suffix.lower() == ".json" and not path.is_dir() or CHAT_FILE.fullmatch(base):
+                found["names"].add(base)
+                try:
+                    rows = chat_rows(opened, size)
+                    found["chats"] += sum(map(is_chat, rows))
+                    found["newest"] = max([found["newest"], *(chat_time(r) for r in rows if is_chat(r))])
+                    found["read"].append(name)
+                except Exception as e:
+                    found["problems"].append(L(f"{name}: cannot be read ({type(e).__name__}: {e})", f"{name}：读不了（{type(e).__name__}: {e}）"))
+            elif base in {"user.json", "export_manifest.json", "group_chats.json"} and size < 10**8:
+                with contextlib.suppress(Exception), opened() as f:
+                    data = json.load(f)
+                    if base == "user.json":
+                        found["account"] = "account-" + digest(str(data["id"]))[:10]
+                    elif base == "export_manifest.json":
+                        found["part"] = True
+                        found["listed"] = set(re.findall(r"(?<![\w-])conversations-\d+\.json", json.dumps(data)))
+                    elif any(data.values() if isinstance(data, dict) else data):
+                        found["unsearchable"].append(name)
+            found["part"] = found["part"] or bool(ATTACHED.search(base))
+        if path.is_dir():
+            found["left_out"] = [n for n, _, _ in members if not belongs(n)]
+    found["part"] = found["part"] or bool(re.search(r"-part-?\d+", path.name))
+    return found
+
+
+def belongs(name):
+    """In a folder, only what an export contains is taken: other files may have been put beside it."""
+    p = Path(name)
+    return p.suffix.lower() in {".json", ".html"} or bool(ATTACHED.search(p.name)) or any(x == "dalle-generations" or re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", x) for x in p.parts[:-1])
+
+
+def import_chats(paths):
+    """Archive the files of the exports unchanged, then add each chat to the searchable vault."""
+    catalogue_path = VAULT / "raw/catalogue.json"
+    catalogue = read_json(catalogue_path, {})
+    exports = []
+    for path in dict.fromkeys(Path(p).expanduser() for p in paths):
+        if not path.exists():
+            raise ValueError(L(f"File not found: {path}", f"找不到文件：{path}"))
+        exports.append(look_at_export(path))
+    # Everything is checked before anything is saved, so a wrong file leaves no trace.
+    problems = [p for e in exports for p in e["problems"]]
+    earlier = any(r["tool"] == "chatgpt" and r["kind"] == "conversation" for r in catalogue.values())
+    for e in exports:
+        if not e["chats"] and (e["names"] or not e["part"] or not (earlier or any(x["chats"] for x in exports))):
+            raise ValueError(L(f"No ChatGPT chats could be read from {e['path'].name}. Nothing was imported. Choose the ZIP file from ChatGPT's data export; if it came as several ZIP files, choose them all together", f"{e['path'].name} 里没有读到 ChatGPT 聊天，没有导入任何内容。请选择 ChatGPT 官方导出的 ZIP；如果下载到好几个 ZIP，请一起选中") + "".join("\n- " + p for p in e["problems"]))
+    names = set().union(*(e["names"] for e in exports))
+    numbers = [int(m.group(1)) for n in names if (m := re.fullmatch(r"conversations-(\d+)\.json", n))]
+    expected = set().union(*(e["listed"] for e in exports)) | {f"conversations-{i:03}.json" for i in range(max(numbers, default=0))}
+    missing = sorted(expected - names)
+    problems += [L(f"{x}: this part of the export was not in the files you chose, so its chats are missing", f"{x}：你选的文件里没有这一部分，里面的聊天没有导入") for x in missing]
+    known = {r["account_label"] for r in catalogue.values() if r.get("account_label", "unknown") != "unknown"}
+    given = {e["account"] for e in exports} - {""}
+    usual = given.pop() if len(given) == 1 else known.pop() if not given and len(known) == 1 else "unknown"
+    (VAULT / "raw/objects").mkdir(parents=True, exist_ok=True)
+    (VAULT / ".tmp").mkdir(exist_ok=True)
+    atomic(VAULT / UNFINISHED, now())
+    state, wanted, days, blank = {}, set(), [], 0
+
+    def failed(e, what):
+        if isinstance(e, DiskFull) or isinstance(e, OSError) and e.errno in {errno.ENOSPC, errno.EDQUOT}:
+            raise e
+        problems.append(L(f"{what}: not saved ({type(e).__name__}: {e})", f"{what}：没有存进去（{type(e).__name__}: {e}）"))
+
+    # Oldest export first, so that the newest one is what stays current.
+    for export in sorted(exports, key=lambda e: e["newest"]):
+        account = export["account"] or usual
+        with export_members(export["path"]) as members:
+            for name, size, opened in members:
+                if name in export["left_out"] or name.startswith("__MACOSX/") or Path(name).name == ".DS_Store":
+                    continue
+                source = {"id": digest(f"chatgpt-export\0{account}\0{name}")[:24], "tool": "chatgpt", "root": "chatgpt-export/" + account, "relative_path": name, "kind": "file", "chat_updated": export["newest"]}
+                try:
+                    with opened() as f:
+                        archive_bytes(f, source, catalogue, export["newest"] >= catalogue.get(source["id"], {}).get("chat_updated", ""))
+                except Exception as e:
+                    failed(e, name)
+                if name not in export["read"]:
+                    continue
+                print(L(f"Reading {name}…", f"正在读取 {name}……"), file=sys.stderr, flush=True)
+                for number, chat in enumerate(chat_rows(opened, size), 1):  # one part at a time, to spare memory
+                    if chat == {}:
+                        blank += 1
+                        continue
+                    title = str(chat.get("title") or "") if isinstance(chat, dict) else ""
+                    try:
+                        cid = str(chat.get("conversation_id") or chat.get("id") or "") if isinstance(chat, dict) else ""
+                        if not cid or not is_chat(chat):
+                            raise ValueError(L("it has no ID or no messages", "没有编号或没有消息"))
+                        sid = digest("chatgpt\0" + cid)[:24]
+                        data, changed, old = chatgpt_lines(chat, cid), chat_time(chat), catalogue.get(sid)
+                        newest = not old or changed > old["chat_updated"] or changed == old["chat_updated"] and (digest(data) == old["sha256"] or not saved_messages(old) > set(chat["mapping"]))
+                        label = export["account"] or (old or {}).get("account_label", usual)
+                        source = {"id": sid, "tool": "chatgpt", "root": "chatgpt", "relative_path": "chatgpt/" + re.sub(r"[^\w-]", "_", cid)[:100] + ".jsonl", "kind": "conversation", "chat_updated": changed, "account_label": label}
+                        fresh = archive_bytes(io.BytesIO(data), source, catalogue, newest)
+                        result = "new" if not old else "same" if not fresh else "updated" if newest else "older"
+                        if state.get(sid) not in {"new", "updated"}:
+                            state[sid] = result
+                        wanted.update(x for n in chat["mapping"].values() if isinstance(n, dict) and isinstance(n.get("message"), dict) for x in attached(n["message"]))
+                        days += [d for d in [utc(chat.get("create_time"))] if d]
+                    except Exception as e:
+                        failed(e, L(f'{name}, chat {number} "{masked(title)[:40]}"', f"{name} 第 {number} 个聊天“{masked(title)[:40]}”"))
+        write_json(catalogue_path, catalogue)
+    print(L("Making the chats searchable…", "正在整理，让聊天能被搜到……"), file=sys.stderr, flush=True)
+    collected = collect(auto_backup=False)
+    with contextlib.closing(db()) as conn:
+        indexed = {r[0]: r[1:] for r in conn.execute("SELECT id,raw_sha,messages FROM sessions WHERE tool='chatgpt'")}
+    lost = [catalogue[sid]["relative_path"] for sid in state if indexed.get(sid, ("",))[0] != catalogue[sid]["sha256"]]
+    problems += [L(f"{x}: saved, but its newest version is not searchable", f"{x}：原文已存，但最新内容搜不到") for x in lost]
+    have = {x for row in catalogue.values() if row["tool"] == "chatgpt" and row["kind"] == "file" for x in ATTACHED.findall(row["relative_path"])}
+    count = {k: sum(v == k for v in state.values()) for k in ["new", "updated", "same", "older"]}
+    return whole_characters({"chats": len(state), **count, "searchable": len(state) - len(lost), "without_text": sum(indexed.get(s, ("", 1))[1] == 0 for s in state) + blank, "chat_files": sum(len(e["read"]) for e in exports), "missing_files": len(wanted - have), "from": min(days, default=""), "to": max(days, default=""), "unsearchable": [x for e in exports for x in e["unsearchable"]], "left_out": [x for e in exports for x in e["left_out"]], "problems": problems, "other_problems": collected.get("errors", [])})
+
+
+def import_report(r):
+    out = [L(f"Found {r['chats']} chats in {r['chat_files']} chat files.", f"在 {r['chat_files']} 个聊天文件里找到 {r['chats']} 个聊天。"),
+           L(f"New: {r['new']}; updated: {r['updated']}; already saved: {r['same']}; older than the saved version: {r['older']} (kept as history).", f"新存入 {r['new']} 个，更新 {r['updated']} 个，之前已存过 {r['same']} 个；比已存版本旧的 {r['older']} 个（留作历史版本）。"),
+           L(f"Searchable now: {r['searchable']}.", f"现在能搜到 {r['searchable']} 个。")]
+    if r["from"]:
+        out.append(L(f"The chats began between {local(r['from'])[:10]} and {local(r['to'])[:10]}.", f"这些聊天开始于 {local(r['from'])[:10]} 到 {local(r['to'])[:10]} 之间。"))
+    if r["without_text"]:
+        out.append(L(f"Chats without any text: {r['without_text']}.", f"没有文字内容的聊天：{r['without_text']} 个。"))
+    if r["missing_files"]:
+        out.append(L(f"Images, recordings, or attachments that chats mention but no imported file contains: {r['missing_files']}.", f"聊天里提到、但导入的文件里没有的图片、录音或附件：{r['missing_files']} 个。"))
+    if r["unsearchable"]:
+        out.append(L(f"Saved but not searchable yet (group chats): {', '.join(r['unsearchable'])}", f"已存档、但还不能搜索（群聊）：{', '.join(r['unsearchable'])}"))
+    if r["left_out"]:
+        out.append(L(f"Files in the folder that are not part of an export and were not saved: {len(r['left_out'])} ({', '.join(r['left_out'][:5])})", f"文件夹里不属于导出、没有存的文件：{len(r['left_out'])} 个（{', '.join(r['left_out'][:5])}）"))
+    out += ["", L(f"Not read or not saved: {len(r['problems'])}", f"没读到或没存进去：{len(r['problems'])} 处")] + ["- " + p for p in r["problems"]]
+    if r["other_problems"]:
+        out += ["", L("Problems while collecting other chats (see STATUS.md):", "采集其他聊天时的问题（见 STATUS.md）：")] + ["- " + p for p in r["other_problems"]]
+    out += ["", L("The export leaves out deleted chats and some tool messages. Keep the ZIP until you have an external backup.", "官方导出不包含已删除的聊天，也会略去部分工具消息。做好外置备份之前，请先留着 ZIP。")]
+    return "\n".join(out)
 
 
 def backup(destination):
@@ -1647,7 +1993,7 @@ def user_words(summaries=False):
     if conn:
         try:
             for r in conn.execute("SELECT s.transcript,m.seq,m.body,m.kind FROM messages m JOIN sessions s ON s.id=m.session_id WHERE m.role='user' AND ifnull(s.hidden,'')='' ORDER BY m.timestamp DESC"):
-                text = typed(r["body"])
+                text = without_labels(typed(r["body"]))
                 if r["kind"] == "answer":  # the quoted question is the agent's
                     text = "\n".join(x for x in text.splitlines() if not x.startswith(">"))
                 if text:
@@ -1937,7 +2283,7 @@ def pending(days=30):
             title, covered = readable_title(conn, s), False
             for t in topics:
                 terms = [t["name"], *t["aliases"]]
-                about = matches(title, terms) or matches(s["project"], terms) or sum(matches(x, terms) for _, _, x in said) >= 3 or s["transcript"] in t["raw"]
+                about = matches(title, terms) or matches(folder_of(s), terms) or sum(matches(x, terms) for _, _, x in said) >= 3 or s["transcript"] in t["raw"]
                 if about:
                     covered = True
                     new = [x for x in said if x[0][:16] > topic_time(t)]
@@ -2108,11 +2454,16 @@ def matches(text, terms):
     return any(all(w in text for w in term.casefold().split()) for term in terms if term.strip())
 
 
+def folder_of(session):
+    """Imported chats have no folder; the tool's name says nothing about what a chat is about."""
+    return "" if session["tool"] == "chatgpt" else session["project"]
+
+
 FILLER = re.compile(r"(请?继续(下一[组个步])?|好的?|可以|是的?|嗯|ok|yes|continue|go on|\[Request interrupted.*\])[。.!！\s]*", re.I)
 
 
 def spoken(conn, sid, role, limit, newest=True):
-    rows = conn.execute(f"SELECT seq,body FROM messages WHERE session_id=? AND role=? ORDER BY seq {'DESC' if newest else 'ASC'}", (sid, role))
+    rows = conn.execute(f"SELECT seq,body FROM messages WHERE session_id=? AND role=? AND kind<>'{ASIDE}' ORDER BY seq {'DESC' if newest else 'ASC'}", (sid, role))
     found = []
     for seq, body in rows:
         body = typed(body)
@@ -2149,7 +2500,7 @@ def find_chats(conn, query, terms, rows):
     found = []
     for r in rows:
         title = readable_title(conn, r)
-        if matches(title, terms) or matches(r["project"], terms):
+        if matches(title, terms) or matches(folder_of(r), terms):
             found.append((3, r))
         elif counts.get(r["id"], 0) >= 3:
             found.append((2, r))
@@ -2311,7 +2662,7 @@ def clean_plan():
         for when, p, rev in sorted(items, key=lambda x: x[0], reverse=True):
             days = (current - when).total_seconds() / 86400
             bucket = when.strftime("%Y-%m-%d") if days <= 30 else when.strftime("%Y-%m")
-            protected = latest is None or rev["sha256"] == latest["sha256"] or rev["sha256"] in cited or days <= 2 or bucket not in seen
+            protected = latest is None or rev["tool"] == "chatgpt" or rev["sha256"] == latest["sha256"] or rev["sha256"] in cited or days <= 2 or bucket not in seen
             seen.add(bucket)
             if not protected and rev["kind"] == "conversation":
                 protected = not contained_in(rev, latest, store)
@@ -2390,7 +2741,7 @@ def reschedule():
 def update_guidance(cfg, connected_only=False):
     """Write only this vault's marked section into each agent's global instructions."""
     updated = []
-    for source in cfg["sources"]:
+    for source in cfg.get("sources", []):
         root = Path(source["root"]).expanduser()
         if not root.is_dir():
             continue
@@ -2435,7 +2786,7 @@ def install():
 
 
 LAUNCHERS = {
-    "open": "打开知识库界面", "search": "搜索聊天", "prompt": "1 复制总结提示词", "save": "2 存入对话总结", "recall": "3 取出总结给别的AI",
+    "open": "打开知识库界面", "search": "搜索聊天", "prompt": "1 复制总结提示词", "save": "2 存入对话总结", "recall": "3 取出总结给别的AI", "import": "4 导入ChatGPT聊天",
     "collect": "维护工具/立即采集", "backup": "维护工具/立即外置备份", "status": "维护工具/查看状态", "verify": "维护工具/校验本机档案", "verify-backup": "维护工具/校验外置备份",
     "clean": "维护工具/清理旧版本", "enable": "维护工具/启用定时采集", "disable": "维护工具/停用定时采集", "language": "维护工具/切换语言 Language",
 }
@@ -2528,6 +2879,8 @@ def main():
     p.add_argument("query", nargs="?")
     p.add_argument("--limit", type=int, default=20)
     p.add_argument("--json", action="store_true")
+    p = sub.add_parser("import-chats", help=L("import chats from ChatGPT's official data export", "导入 ChatGPT 官方导出的完整聊天"))
+    p.add_argument("files", nargs="+", help=L("the downloaded ZIP files, or the unpacked folder", "下载的 ZIP（可以多个），或解压后的文件夹"))
     p = sub.add_parser("save-note", help=L("save a conversation summary (reads standard input by default)", "存入一份对话总结（默认读标准输入）"))
     p.add_argument("--file")
     p = sub.add_parser("classify", help=L("put a topic in a category or merge it into another topic; never changes a summary", "把主题放进类别，或合并到另一个主题；不改总结原文"))
@@ -2639,6 +2992,10 @@ def main():
             with lock():
                 if args.command == "collect":
                     result = collect(args.force, args.rebuild, not args.no_external)
+                elif args.command == "import-chats":
+                    result = import_chats(args.files)
+                    print(import_report(result))
+                    return 2 if result["problems"] else 0
                 elif args.command == "backup":
                     if not args.no_collect:
                         collect(auto_backup=False, databases=True)
@@ -2685,7 +3042,7 @@ def main():
             return 2
         return 0
     except Exception as e:
-        print(str(e) if type(e) in (ValueError, RuntimeError) else L(f"Something went wrong and the operation did not finish: {type(e).__name__}: {e}", f"出错了，操作没有完成：{type(e).__name__}: {e}"), file=sys.stderr)
+        print(str(e) if type(e) in (ValueError, RuntimeError, DiskFull) else L(f"Something went wrong and the operation did not finish: {type(e).__name__}: {e}", f"出错了，操作没有完成：{type(e).__name__}: {e}"), file=sys.stderr)
         return 1
 
 

@@ -37,6 +37,21 @@ case "$1" in
     else
       line "Nothing was copied." "没有复制任何内容。"
     fi ;;
+  import)
+    line "Choose the ZIP file from ChatGPT's data export. If there are several, select them all." "请选择 ChatGPT 官方导出的 ZIP；如果有好几个，请一起选中。"
+    say "Press Return to choose. If Safari already unpacked it into a folder, type f first: " "按回车开始选。如果 Safari 已经自动解压成文件夹，先输入 f 再按回车："
+    read -r agentvault_reply
+    if [[ "$agentvault_reply" == [fF]* ]]; then
+      agentvault_text="$(osascript -e 'POSIX path of (choose folder)' 2>/dev/null)"
+    else
+      agentvault_text="$(osascript -e 'set chosen to ""' -e 'repeat with x in (choose file of type {"public.zip-archive", "public.json"} with multiple selections allowed)' -e 'set chosen to chosen & POSIX path of x & linefeed' -e 'end repeat' -e 'chosen' 2>/dev/null)"
+    fi
+    if [[ -n "$agentvault_text" ]]; then
+      line "Importing. Many chats can take a few minutes…" "正在导入，聊天多时需要几分钟……"
+      vault import-chats "${(@f)agentvault_text}"; agentvault_result=$?
+    else
+      line "Cancelled. Nothing was imported." "已取消，没有导入。"
+    fi ;;
   collect|backup|status|verify)
     vault "$1"; agentvault_result=$? ;;
   verify-backup)

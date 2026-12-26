@@ -213,7 +213,7 @@ function md(source, folder = ""){
   return out.join("\n");
 }
 
-const TOOL = {"claude-code": "Claude Code", codex: "Codex"}, tool = t => TOOL[t] || t;
+const TOOL = {"claude-code": "Claude Code", codex: "Codex", chatgpt: "ChatGPT"}, tool = t => TOOL[t] || t;
 const dots = (...x) => x.filter(Boolean).map(esc).join(" · ");
 const item = (href, title, line, text) => `<a class="item" href="${href}"><b>${title}</b><span class="soft">${line}</span>${text ? `<p>${text}</p>` : ""}</a>`;
 const list = (items, none) => items.length ? `<div class="list">${items.join("")}</div>` : `<p class="soft">${none}</p>`;
@@ -287,7 +287,7 @@ async function chat(args, seq, mine){
   <div class="row"><button class="btn" id="up">${T("Earlier messages", "更早的消息")}</button></div><div id="msgs"></div><div class="row"><button class="btn" id="down">${T("Later messages", "后面的消息")}</button></div>`;
   const box = $("#msgs"); let from = 0, to = 0;
   const body = m => m.role === "user" || m.role === "assistant" ? `<div class="md">${md(m.body)}</div>` : `<pre class="raw">${esc(m.body)}</pre>`;
-  const show = ms => ms.map(m => `<section class="msg ${esc(m.role)}${String(m.seq) === String(seq) ? " aim" : ""}" data-seq="${m.seq}"><header><b>${esc(WHO[m.role] || m.role)}</b><span>${esc(m.time)}</span></header>${body(m)}${m.cut ? `<button class="btn" data-full="${m.seq}">${T("Show all (" + m.length.toLocaleString() + " characters)", "显示全部（共 " + m.length.toLocaleString() + " 字）")}</button>` : ""}</section>`).join("");
+  const show = ms => ms.map(m => `<section class="msg ${esc(m.role)}${String(m.seq) === String(seq) ? " aim" : ""}" data-seq="${m.seq}"><header><b>${esc(WHO[m.role] || m.role)}${m.replaced ? T(" · other version, not shown in ChatGPT", " · 其他版本，ChatGPT 页面不显示") : ""}</b><span>${esc(m.time)}</span></header>${body(m)}${m.cut ? `<button class="btn" data-full="${m.seq}">${T("Show all (" + m.length.toLocaleString() + " characters)", "显示全部（共 " + m.length.toLocaleString() + " 字）")}</button>` : ""}</section>`).join("");
   const fresh = part => {
     box.innerHTML = show(part.messages) || `<p class="soft">${T("There are no messages to show here.", "这里没有可显示的消息。")}</p>`;
     from = part.messages[0]?.seq ?? 0; to = part.messages.at(-1)?.seq ?? 0;

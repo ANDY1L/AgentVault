@@ -104,7 +104,7 @@ def message(row, full=False):
         body = av.typed(body) or body
     # Mask before cutting: half a key no longer looks like one.
     body = av.masked(body)
-    return {"seq": row["seq"], "role": row["role"], "time": av.local(row["timestamp"]) if row["timestamp"] else "", "body": body if full else body[:LONG], "length": len(body), "cut": not full and len(body) > LONG}
+    return {"seq": row["seq"], "role": row["role"], "replaced": row["kind"] == av.ASIDE, "time": av.local(row["timestamp"]) if row["timestamp"] else "", "body": body if full else body[:LONG], "length": len(body), "cut": not full and len(body) > LONG}
 
 
 def chat(id="", transcript="", start="", before="", tools=""):
