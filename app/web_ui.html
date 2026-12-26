@@ -140,7 +140,7 @@ async function copy(work, done){
       box.remove();
       if (!ok) throw Error(T("The browser does not allow copying. Select the text and copy it yourself.", "浏览器不允许复制，请手动选中文字复制。"));
     }
-    toast(done);
+    toast(typeof done === "function" ? done() : done);
   } catch (e) { toast(T("Could not copy: ", "没有复制成功：") + e.message); }
 }
 
@@ -272,7 +272,7 @@ async function doc(id, mine){
   <div class="row"><button class="btn" id="c1">${T("Copy all", "复制全文")}</button>${page ? "" : `<button class="btn" id="c2">${T("Copy the whole topic for another AI", "复制整个主题给别的 AI")}</button>`}</div>
   <article class="doc md">${md(d.body, d.folder)}</article>${same.length ? `<h2>${T("Other summaries on this topic", "同一主题的其他总结")}</h2>${list(same.map(noteItem))}` : ""}`;
   $("#c1").onclick = () => copy(async () => `# ${d.title}\n\n${d.body}`, T("Copied", "已复制全文"));
-  if ($("#c2")) $("#c2").onclick = () => copy(async () => (await api("bundle", {topic: d.topic})).text, T("Copied. Paste it into a new conversation", "已复制，去新对话里粘贴"));
+  if ($("#c2")) $("#c2").onclick = () => { let left = []; copy(async () => { const b = await api("bundle", {topic: d.topic}); left = b.skipped; return b.text; }, () => left.length ? T("Copied, but it was too long. Left out: ", "已复制，但内容太长，没有包含：") + left.join(T(", ", "、")) : T("Copied. Paste it into a new conversation", "已复制，去新对话里粘贴")); };
 }
 const WHO = {user: T("You", "你"), assistant: "AI", tool: T("Tool output", "工具记录"), system: T("System", "系统"), attachment: T("Attachment", "附件")};
 let showTools = false;

@@ -60,7 +60,10 @@ class WebPage(unittest.TestCase):
         self.assertEqual(self.ask("/api/overview", Host="evil.example")[0], 403)
         self.assertEqual(self.ask("/", Host="evil.example")[0], 403)
         self.assertNotIn(self.server.key, self.ask("/")[1])
-        self.assertEqual((self.vault / ui.KEY).stat().st_mode & 0o777, 0o600)
+        again = ui.serve(0)
+        self.addCleanup(again.server_close)
+        self.assertNotEqual(again.key, self.server.key)
+        self.assertFalse([p for p in self.vault.rglob("*") if p.is_file() and self.server.key.encode() in p.read_bytes()])
         self.assertEqual(self.server.server_address[0], "127.0.0.1")
 
     def test_only_listed_documents_open_and_keys_are_masked(self):
@@ -93,6 +96,21 @@ class WebPage(unittest.TestCase):
         self.assertEqual((len(found["results"]), found["more"]), (ui.FOUND, True))
         self.assertEqual(self.get("search-chats", q="第3句")[1]["results"], [])
         self.assertEqual(self.get("search-chats", q="第3句", tools="1")[1]["results"][0]["title"], "聊自行车")
+
+    def test_what_does_not_fit_in_a_copied_topic_is_named(self):
+        for i in range(2):
+            ui.av.save_note(f"主题: 长事\n标题: 第{i}份\n---\n\n第{i}份" + "字" * 30000)
+        reply = self.get("bundle", topic="长事")[1]
+        self.assertEqual(len(reply["skipped"]), 1)
+        self.assertNotIn(reply["skipped"][0] + "字", reply["text"])
+
+    def test_messages_that_begin_like_code_are_shown(self):
+        with ui.av.contextlib.closing(ui.av.db()) as conn, conn:
+            conn.execute("DELETE FROM messages")
+            for i, body in enumerate(["<div> 不居中，为什么？", "<environment_context>\n<cwd>/p</cwd>\n</environment_context>", "ПРИВЕТ"], 1):
+                conn.execute("INSERT INTO messages VALUES('s',?,'user',?,'','')", (i, body))
+        self.assertEqual([m["seq"] for m in self.get("chat", id="s")[1]["messages"]], [1, 3])
+        self.assertEqual(len(self.get("search-chats", q="привет")[1]["results"]), 1)
 
     def test_saves_a_new_summary_without_touching_others(self):
         before = {p: p.read_bytes() for p in (self.vault / "对话总结").glob("*.md")}

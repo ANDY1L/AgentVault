@@ -2,7 +2,8 @@
 """Local web page for browsing the vault. Standard library only.
 
 It listens on this computer only (127.0.0.1) and every data request needs a
-private key kept in index/, so other users and websites cannot read the vault.
+private key that is new each time it starts, so other users and websites cannot
+read the vault.
 It can add a new summary and change the display language; it never changes or
 deletes chats, summaries, topic pages or rules.
 """
@@ -26,21 +27,10 @@ spec.loader.exec_module(av)
 L = av.L
 
 PAGE = Path(__file__).resolve().with_name("web_ui.html")
-KEY = "index/web-ui.key"
 PORT = 8737
 BATCH = 60  # messages in one page of a chat
 LONG = 6000  # characters of a message shown before “显示全部”
 FOUND = 40
-
-
-def access_key():
-    path = av.VAULT / KEY
-    if path.exists() and len(key := path.read_text().strip()) >= 32:
-        return key
-    key = secrets.token_urlsafe(32)
-    av.atomic(path, key)
-    os.chmod(path, 0o600)
-    return key
 
 
 def topic_item(t):
@@ -179,7 +169,7 @@ def search_chats(q, tools=""):
 
     def work(conn):
         scope = "s.hidden IS NOT 'copy'" if tools == "1" else "ifnull(s.hidden,'')='' AND m.role IN ('user','assistant')"
-        rows = conn.execute("SELECT s.*,m.seq,m.role,m.body,m.timestamp FROM messages m JOIN sessions s ON m.session_id=s.id WHERE " + scope + " AND instr(lower(m.body),?)>0" * len(words) + " ORDER BY m.timestamp DESC", words)
+        rows = conn.execute("SELECT s.*,m.seq,m.role,m.body,m.timestamp FROM messages m JOIN sessions s ON m.session_id=s.id WHERE " + scope + av.contains("m.body", words) + " ORDER BY m.timestamp DESC", words)
         found, titles = [], {}
         for r in rows:
             body = av.typed(r["body"]) if r["role"] == "user" else r["body"]
@@ -195,7 +185,8 @@ def search_chats(q, tools=""):
 
 
 def bundle(topic):
-    return {"text": av.recall_notes(topic)[0]}
+    text, _, skipped = av.recall_notes(topic)
+    return {"text": text, "skipped": skipped}
 
 
 GET = {"overview": overview, "doc": document, "chats": chats, "chat": chat, "message": whole_message, "search-docs": search_docs, "search-chats": search_chats, "prompt": lambda: {"text": av.note_prompt()}, "bundle": bundle}
@@ -289,7 +280,9 @@ class Handler(BaseHTTPRequestHandler):
 def serve(port=PORT):
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.daemon_threads = True
-    server.key = access_key()
+    # Never reused: after this page stops, another program could take its address and read the key the browser kept.
+    server.key = secrets.token_urlsafe(32)
+    (av.VAULT / "index/web-ui.key").unlink(missing_ok=True)  # kept by earlier versions
     return server
 
 

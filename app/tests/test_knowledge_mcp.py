@@ -87,6 +87,11 @@ class KnowledgeServer(unittest.TestCase):
         self.assertIn("error", mcp.respond([]))
         self.assertIsNone(mcp.respond({"method": "notifications/initialized"}))
 
+    def test_half_an_emoji_does_not_stop_the_server(self):
+        lines = [json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "search_knowledge", "arguments": {"query": "\ud83d"}}}), json.dumps({"jsonrpc": "2.0", "id": 2, "method": "ping"})]
+        run = subprocess.run([sys.executable, "-B", str(SCRIPT)], input="\n".join(lines) + "\n", capture_output=True, text=True)
+        self.assertEqual([json.loads(x)["id"] for x in run.stdout.splitlines()], [1, 2], run.stderr)
+
     def test_stdio_session(self):
         lines = [json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}), json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}), "not json", json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})]
         run = subprocess.run([sys.executable, "-IB", str(SCRIPT)], input="\n".join(lines) + "\n", capture_output=True, text=True, timeout=30)

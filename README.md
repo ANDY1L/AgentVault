@@ -82,7 +82,7 @@ Double-click `Open AgentVault` to open the vault in your browser. You can browse
 
 - Keep the terminal window open while you use it; closing it stops the page.
 - It is only reachable from this computer. It can add summaries and switch the language, but cannot change or delete saved content, and it masks text that looks like a key.
-- The access key is stored in `index/web-ui.key`. Do not share an address containing `#key=`.
+- The access key changes each time you open it. Do not share an address containing `#key=`.
 
 ## Switching agents or accounts
 

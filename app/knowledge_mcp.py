@@ -180,7 +180,7 @@ def respond(message):
 def main():
     os.umask(0o077)
     sys.stdin.reconfigure(encoding="utf-8", errors="replace")
-    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace", newline="\n")
     for line in sys.stdin:
         if not line.strip():
             continue

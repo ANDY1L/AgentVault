@@ -168,7 +168,7 @@ Changing the language never touches saved content. Folder names are fixed by how
 **Main risks addressed:** publishing private content to GitHub by accident, websites or other users on the Mac reading the web page, apps changing the vault by mistake, and old instructions in chats being treated as new commands.
 
 - **Git allowlist**: `.gitignore` ignores everything by default and allows only code and documentation.
-- **Web page**: it listens only on `127.0.0.1`, checks the Host header, and requires a random key for data requests. The key is in the part of the address after `#`, which browsers do not send to the server. A strict content security policy also applies.
+- **Web page**: it listens only on `127.0.0.1`, checks the Host header, and requires a random key for data requests, which is new each time the page starts. The key is in the part of the address after `#`, which browsers do not send to the server. A strict content security policy also applies.
 - **MCP**: it reads only documents in its own list, by ID, and does not accept arbitrary paths.
 - **Keys**: topic pages, rules, and summaries from other apps are rejected if they contain text that looks like a key. The web page, MCP, excerpts, and shared copy mask such text.
 - **Old instructions**: material given to agents is labeled as background, not instructions. This is a prompt, not enforced isolation.

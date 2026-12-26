@@ -40,8 +40,13 @@ case "$1" in
   collect|backup|status|verify)
     vault "$1"; agentvault_result=$? ;;
   verify-backup)
-    agentvault_backup="$("$agentvault_python" -c 'import json; print(json.load(open("config/config.json", encoding="utf-8"))["external_backup"]["destination"])')"
-    vault verify --backup-root "$agentvault_backup"; agentvault_result=$? ;;
+    agentvault_backup="$("$agentvault_python" -c 'import json; print(json.load(open("config/config.json", encoding="utf-8"))["external_backup"]["destination"] or "")' 2>/dev/null)"
+    if [[ -n "$agentvault_backup" ]]; then
+      vault verify --backup-root "$agentvault_backup"; agentvault_result=$?
+    else
+      line "Nothing was checked: set the external backup folder in config/config.json first." "没有校验：请先在 config/config.json 里设置外置备份目录。"
+      agentvault_result=1
+    fi ;;
   clean)
     line "Checking. This is only a preview; nothing is deleted…" "正在检查，只预览，不删除……"
     agentvault_text="$(vault clean)"
