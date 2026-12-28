@@ -70,7 +70,7 @@ def overview():
     status = av.read_json(av.VAULT / "index/status.json", {})
     return {"unsorted": av.unsorted(), "topics": [topic_item(t) for t in av.load_topics()], "notes": [note_item(n) for n in av.load_notes()],
             "rules": [{k: r.get(k, "") for k in ["id", "rule", "date", "topic", "quote", "wrong", "by"]} for r in reversed(av.load_rules()) if not r.get("retired")],
-            "collected": av.local(status["finished_at"]) if status.get("finished_at") else "", "warning": warning(status)}
+            "collected": av.local(status["finished_at"]) if status.get("finished_at") else "", "warning": warning(status), "cloud": av.cloud_note(status)}
 
 
 def document(id):

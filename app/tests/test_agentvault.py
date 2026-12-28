@@ -1,3 +1,4 @@
+import contextlib
 import importlib.util
 import json
 from pathlib import Path
@@ -89,7 +90,7 @@ class ArchiveIntegration(unittest.TestCase):
         entry = next(x for x in av.read_json(self.vault / "raw/catalogue.json").values() if x["kind"] == "database")
         restored = self.base / "db.sqlite"
         av.restore_entry(entry, self.vault / "raw/objects", restored)
-        with sqlite3.connect(restored) as db:
+        with contextlib.closing(sqlite3.connect(restored)) as db, db:
             self.assertEqual(db.execute("SELECT id FROM threads").fetchone()[0], "wal-record")
         live.close()
 
@@ -112,7 +113,7 @@ class ArchiveIntegration(unittest.TestCase):
         with self.assertRaises(ValueError):
             av.restore_backup(ext, restored)
         key = av.external_manifest(ext)["files"]["knowledge/manual/note.md"]["chunks"][0]
-        with sqlite3.connect(ext / "object-store.sqlite") as objdb:
+        with contextlib.closing(sqlite3.connect(ext / "object-store.sqlite")) as objdb, objdb:
             objdb.execute("UPDATE objects SET data=? WHERE namespace='files' AND key=?", (b"corrupt", key))
         with self.assertRaises(Exception):
             av.verify(ext)
@@ -684,13 +685,13 @@ class ArchiveIntegration(unittest.TestCase):
         self.assertIn("插花课第一句", av.resume("插花课"))
         self.say("b", "别的事")
         av.collect(auto_backup=False)
-        with sqlite3.connect(self.vault / "index/search.sqlite") as c:
+        with contextlib.closing(sqlite3.connect(self.vault / "index/search.sqlite")) as c, c:
             self.assertEqual(c.execute("SELECT count(*) FROM sessions WHERE hidden IS NULL OR parser<>?", (av.PARSER,)).fetchone()[0], 0)
 
     def test_old_index_is_upgraded_once(self):
         self.say("a", "旧索引里的话")
         av.collect(auto_backup=False)
-        with sqlite3.connect(self.vault / "index/search.sqlite") as c:
+        with contextlib.closing(sqlite3.connect(self.vault / "index/search.sqlite")) as c, c:
             c.execute("ALTER TABLE sessions DROP COLUMN hidden")
             c.execute("ALTER TABLE sessions DROP COLUMN parser")
         self.assertIn("旧索引里的话", av.resume("旧索引"))

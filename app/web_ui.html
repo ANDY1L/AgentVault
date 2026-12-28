@@ -451,7 +451,7 @@ function drawSaying(){
 function home(){
   asks = [];
   const stars = known.filter(m => m.starred);
-  view.innerHTML = `${info.warning ? `<p class="warn">${esc(info.warning)}</p>` : ""}
+  view.innerHTML = `${info.warning ? `<p class="warn">${esc(info.warning)}</p>` : ""}${info.cloud ? `<p class="warn">${esc(info.cloud)} ${T("STATUS.md in the vault folder lists the latest ones and what to do.", "是哪些、怎么补，看知识库文件夹里的 STATUS.md。")}</p>` : ""}
   <div id="meet"></div>
   ${stars.length ? `<h2>${T("Favourites", "收藏")}</h2><div class="tiles">${stars.map(matterRow).join("")}</div>` : ""}
   ${homeIdeas()}
