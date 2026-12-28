@@ -559,8 +559,8 @@ def claude_text(block):
         return "assistant", str(block.get("text") or "")
     if typ == "thinking":
         return "recorded-reasoning", str(block.get("thinking") or "")
-    if typ in {"tool_use", "tool_result"}:
-        return "tool", render(block)
+    if typ in {"tool_use", "tool_result"}:  # without icons, approval settings and the like
+        return "tool", render({k: block[k] for k in ["type", "name", "input", "content", "is_error"] if block.get(k)})
     return None
 
 
