@@ -186,32 +186,81 @@ h1{font-size:36px}h2{font-size:26px;margin-top:48px}.head{margin-top:48px}.intro
 .month>h2{margin:0;font-size:24px;position:sticky;top:70px;align-self:start}
 .when{float:right;color:var(--soft);font-size:14px;margin-left:16px;font-variant-numeric:tabular-nums}
 .year{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px}
-.tile{display:flex;flex-direction:column;gap:2px;background:var(--panel);border-radius:14px;padding:10px 14px;color:inherit}
+.tile{display:flex;flex-direction:column;background:var(--panel);border-radius:16px;padding:12px 14px 12px;color:inherit;box-shadow:0 1px 2px #0000000a;transition:box-shadow .2s,transform .2s}
+.tile:not(.none):hover{box-shadow:0 8px 24px #00000017;transform:translateY(-2px)}
 .tile .head2{display:flex;justify-content:space-between;align-items:baseline;gap:8px;color:inherit}
-.tile.none{background:none;border:1px dashed var(--line);color:var(--soft)}
-.tile b{font-size:17px}
-.tile svg{width:100%;height:20px;flex:none;fill:var(--blue);margin-bottom:3px}.tile svg .zero{fill:var(--line)}
-.tile .line{display:block;position:relative;padding-left:24px;color:inherit;font-size:13px;line-height:1.35;overflow-wrap:anywhere}
-.tile .line i{position:absolute;left:0;width:18px;text-align:right;color:var(--soft);font-variant-numeric:tabular-nums}
+.tile .head2:hover{text-decoration:none}
+.tile .head2 b{display:flex;align-items:baseline;gap:2px;line-height:1}
+.tile .head2 .num{font-size:30px}.tile .head2 i{font-size:13px;color:var(--soft);font-weight:500}
+.tile .head2 .soft{font-size:12px}
+.tile.none{background:none;border:1px dashed var(--line);color:var(--soft);box-shadow:none}
+.tile svg{width:100%;height:18px;flex:none;fill:var(--blue);opacity:.75;margin:6px 0 2px}.tile svg .zero{fill:var(--line)}
+.on-day{display:grid;grid-template-columns:26px minmax(0,1fr);gap:8px;padding:6px 0;border-top:1px solid color-mix(in srgb,var(--line) 70%,transparent)}
+.on-day .d{font:500 17px/1.15 var(--figures);color:var(--soft);text-align:right;font-variant-numeric:lining-nums tabular-nums}
+.tile .line{display:block;position:relative;padding:0 0 0 12px;color:inherit;overflow-wrap:anywhere}
+.tile .line+.line{margin-top:5px}
+.tile .line::before,.entry::after{content:"";position:absolute;left:0;top:6px;width:5px;height:5px;border-radius:50%;background:var(--c,var(--line))}
+.tile .line span{display:block;font-size:13px;font-weight:600;line-height:1.35}
+.tile .line small{display:block;font-size:11.5px;line-height:1.45;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .line:hover{text-decoration:none}.tile .line:hover span{color:var(--link)}
+.tile .rest{font-size:12px;padding:6px 0 0 34px;border-top:1px solid color-mix(in srgb,var(--line) 70%,transparent)}
+body{--figures:ui-serif,"New York","Iowan Old Style",Georgia,"Songti SC",serif}
+.num{font-family:var(--figures);font-weight:500;letter-spacing:-.02em;font-variant-numeric:lining-nums}
+/* One colour for each place a record came from. */
+.s-school-mail{--c:#0071e3}.s-personal-mail{--c:#30a7c9}.s-recording{--c:#f08a24}.s-message{--c:#34a853}.s-album{--c:#d6457a}.s-course{--c:#7a9a2e}.s-chat{--c:#8a7560}.s-ai{--c:#8e5bd9}.s-other{--c:#8e8e93}
+#show .btn[data-show^=""]::before{content:"";display:inline-block;width:6px;height:6px;margin-right:6px;border-radius:50%;vertical-align:2px;background:var(--c,transparent)}
+#show .btn[data-show=work]::before,#show .btn[data-show=minor]::before{display:none}
+.meta{display:block;font-size:11.5px;font-weight:500;letter-spacing:.02em;line-height:1.4;color:var(--soft);font-variant-numeric:tabular-nums}
+.entry{position:relative}
+.item.entry{padding-left:40px}.entry::after{left:22px;top:19px;width:7px;height:7px}
+.item.entry b{font-size:16px}.item.entry p{margin:2px 0 0;font-size:14px}.item.entry .meta{margin-top:4px}
+.card.entry{padding-left:44px}.card.entry::after{left:22px;top:38px}
+.card.entry h3{margin:0 0 4px;font-size:20px}.card.entry ul,.card.entry>p{margin:6px 0;color:var(--soft);font-size:15px}
+.card.entry .meta{margin:8px 0 10px}.card.entry ul{padding-left:18px}
+.month>h2{font-family:var(--figures);font-weight:500}
+.mini .grid,.calendar b{font-family:var(--figures)}
+.tl-body.in{animation:zoom-in .32s cubic-bezier(.2,.7,.2,1) backwards}
+.tl-body.in .tile,.tl-body.in .card,.tl-body.in .mini{animation:rise .4s cubic-bezier(.2,.7,.2,1) backwards}
+.tl-body.in :nth-child(2){animation-delay:.04s}.tl-body.in :is(.tile,.card,.mini):nth-child(3){animation-delay:.08s}.tl-body.in :is(.tile,.card,.mini):nth-child(n+4){animation-delay:.12s}
+@keyframes zoom-in{from{opacity:0;transform:scale(.96)}}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}}
+@keyframes unfold{from{opacity:0;transform:translateY(-6px);max-height:0}to{max-height:6em}}
 body.dense .top{display:none}
 body.dense #view{padding-top:12px}
 body.dense h1{font-size:28px;margin-bottom:2px}body.dense h2{font-size:22px;margin:16px 0 8px}body.dense #view>p{margin:2px 0}
 body.dense .row{margin:8px 0;gap:6px}body.dense .row select,body.dense .row input{height:32px;padding:0 12px;font-size:14px}
 body.dense .row .btn{padding:3px 12px}
-#focus{position:relative;height:560px;overflow:hidden;background:var(--panel);border-radius:14px;cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+#focus{position:relative;height:600px;overflow:hidden;background:var(--panel);border-radius:18px;cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none}
 #focus.dragging{cursor:grabbing}
-#focus .rail{position:absolute;left:0;right:0;top:56px;border-top:2px solid var(--line)}
-#focus .mark{position:absolute;left:50%;top:-9px;height:16px;margin-left:-1px;border-left:2px solid var(--blue)}
+#focus .rail{position:absolute;left:0;right:0;top:84px;border-top:1px solid var(--line)}
+#focus .mark{position:absolute;left:50%;top:-2px;width:28px;height:3px;margin-left:-14px;border-radius:3px;background:var(--blue)}
 #focus .stage{position:absolute;inset:0}
-.place{position:absolute;top:0;bottom:0;display:flex;flex-direction:column;overflow:hidden;font-size:13px}
-.place header{padding:8px 4px 0;height:62px;flex:none;text-align:center;line-height:1.3}
-.place header a{display:block;font-weight:600;color:inherit;white-space:nowrap}
-.place header span{display:block;margin-top:2px;font-size:12px;white-space:nowrap;overflow:hidden}
-.place .evs{overflow:hidden;padding:0 2px 8px}
-.place .ev{display:block;color:inherit;padding:4px 6px;border-top:1px solid var(--line);line-height:1.35;overflow-wrap:anywhere}
-.place .ev b{font-weight:500}.place.full{font-size:14px}.place.full header a{font-size:17px}.place.full .evs{overflow-y:auto}
-.place.full .ev b{font-weight:600}.place.full .ev span{display:block}.place.full .ev p{margin:2px 0 0;color:var(--soft);font-size:13px}
-.place.dot button{width:12px;height:12px;margin:51px auto 0;padding:0;border:0;border-radius:50%;background:var(--blue);cursor:pointer}
+.place{position:absolute;top:0;bottom:0;display:flex;flex-direction:column;overflow:hidden}
+.place header{padding:14px 4px 0;height:96px;flex:none;text-align:center;line-height:1.2}
+.place header a{display:flex;justify-content:center;align-items:center;gap:7px;color:inherit;white-space:nowrap}
+.place header a:hover{text-decoration:none;color:var(--link)}
+.place header .num{font-size:30px;line-height:1}
+.place header .cal{display:flex;flex-direction:column;align-items:flex-start;font-size:11px}
+.place header .cal b{font-weight:600}.place header .cal i{color:var(--soft);letter-spacing:.02em}
+.place header>span{display:block;margin-top:5px;font-size:11.5px;white-space:nowrap;overflow:hidden}
+.place.full header{padding-top:8px}.place.full header .num{font-size:48px}.place.full header .cal{font-size:13px;gap:1px}.place.full header .cal b{font-size:16px}
+.place .evs{overflow:hidden;padding:6px 2px 24px;-webkit-mask-image:linear-gradient(#000 calc(100% - 44px),#0000);mask-image:linear-gradient(#000 calc(100% - 44px),#0000)}
+.place.full .evs{overflow-y:auto;padding:8px 6px 36px;scrollbar-width:thin}
+.place .ev{display:block;position:relative;color:inherit;padding:6px 4px 6px 16px;line-height:1.38;overflow-wrap:anywhere;flex:none}
+.place .ev::before{content:"";position:absolute;left:4px;top:12px;width:5px;height:5px;border-radius:50%;background:var(--c,var(--line))}
+.place .ev b{display:block;font-size:12.5px;font-weight:500}
+.place.full .ev{margin:0 0 6px;padding:10px 12px 10px 26px;border-radius:12px;background:color-mix(in srgb,var(--fill) 55%,transparent);transition:background .2s,transform .2s}
+.place.full .ev::before{left:11px;top:17px;width:7px;height:7px}
+.place.full .ev:hover{text-decoration:none;background:var(--tint);transform:translateX(2px)}
+.place.full .ev b{font:600 16px/1.35 "SF Pro Display",-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif}
+.place.full .ev p{margin:4px 0 0;color:var(--soft);font-size:13px;line-height:1.55;overflow:hidden;animation:unfold .35s ease backwards}
+.place.full .ev .said-first{font-family:var(--figures);font-size:13px}
+.place.full .ev .said-first::before{content:"“"}.place.full .ev .said-first::after{content:"”"}
+.place.full .ev .meta{margin-top:6px;animation:rise .3s ease backwards}
+.place.full .ev:nth-child(2) p{animation-delay:.04s}.place.full .ev:nth-child(3) p{animation-delay:.08s}.place.full .ev:nth-child(n+4) p{animation-delay:.12s}
+.place.dot button{display:flex;flex-direction:column;align-items:center;gap:6px;margin:79px auto 0;padding:0;border:0;background:none;cursor:pointer;font:500 13px/1 var(--figures);color:var(--soft)}
+.place.dot button::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--blue)}
+.place.dot button:hover{color:var(--ink)}
 .scrub{display:flex;margin-top:8px;overflow-x:auto}
 .scrub button{flex:1 0 20px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:2px;height:52px;padding:0;border:0;background:none;cursor:pointer;font-size:11px;color:var(--soft)}
 .scrub i{display:block;width:70%;background:var(--line);border-radius:2px}.scrub .on i{background:var(--blue)}.scrub .on{color:var(--ink);font-weight:600}
@@ -286,7 +335,7 @@ dialog label.tick input{width:20px;height:20px;accent-color:var(--blue)}
 @media (min-width:861px) and (max-width:1068px){.bar{gap:14px}nav .links{gap:0}nav .links a{font-size:13px;padding:0 5px}}
 @media (max-width:860px){.me{display:block}.me>div:first-child{position:static;display:flex;overflow-x:auto;margin-bottom:16px}.me .go{width:auto;flex:none;line-height:44px}}
 @media print{nav,.top,.local,footer,.links2,.ask,.btn,#toast,.words{display:none!important}body{background:#fff}#view{padding:0;max-width:none}.card,.list,.thought{border-radius:0;padding:0;background:none;overflow:visible}.intro{text-align:left;padding:0;max-width:none}summary::after{display:none}}
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 @media (prefers-reduced-transparency:reduce){nav,.local{background:var(--bg)}}
 </style>
 </head>
@@ -645,6 +694,17 @@ const spread = (xs, n) => xs.length <= n ? xs : Array.from({length: n}, (_, i) =
 const short = (text, n) => text.length > n ? text.slice(0, n) + "…" : text;
 // The captured-text label takes room that the title needs.
 const bare = text => text.replace(/^\[(可见文本|Visible text)\] /, "");
+// A colour for where an entry came from; the switches above the timeline carry the same ones.
+const hue = x => "s-" + esc(x.sources.find(shows) || "other");
+// Line breaks typed as HTML in a record would otherwise show as they are.
+const detailOf = x => (x.details?.length ? x.details.join(T(". ", "。")) : x.gist || "").replace(/<br\s*\/?>/gi, " ");
+const originOf = x => x.kind === "chat" ? from(x) || T("Visible text", "可见文本") : x.kind === "thought" ? T("Thought", "想法") : x.sources.map(sourceLabel).join(T(", ", "、"));
+const weekday = d => new Date(d + "T12:00").toLocaleDateString(ZH ? "zh-CN" : "en", {weekday: "short"});
+// A date set large, with the month, the weekday and the year small beside it.
+const dateMark = d => `<span class="num">${+d.slice(8)}</span><span class="cal"><b>${monthName(d.slice(0, 7))}</b><i>${weekday(d)} · ${d.slice(0, 4)}</i></span>`;
+// Where the last link into the timeline was clicked, so that what it opens can grow from there.
+let zoomFrom = null, shownAs = "";
+document.addEventListener("click", e => { if (e.target.closest?.('a[href^="#/time"]')) zoomFrom = [e.clientX, e.clientY]; }, true);
 // Order: what happened, then chats and thoughts, order notices last.
 const weight = x => x.minor ? 2 : x.kind === "life" ? 0 : 1;
 function monthTile(m, items){
@@ -654,8 +714,10 @@ function monthTile(m, items){
   // Concrete things, not a summary of the month: what happened first, then conversations, newest first.
   const seen = new Set(), all = items.filter(x => !seen.has(x.title) && seen.add(x.title));
   const things = all.filter(x => weight(x) === 0), rest = all.filter(x => weight(x) !== 0);
-  const picked = [...spread(things, 12), ...spread(rest, Math.max(0, 12 - Math.min(12, things.length)))].sort((a, b) => b.day.localeCompare(a.day));
-  return `<div class="tile"><a class="head2" href="${timeLink(m)}"><b>${monthName(m)}</b><span class="soft">${counted(items)}</span></a><svg viewBox="0 0 124 20" preserveAspectRatio="none" aria-hidden="true">${bars}</svg>${picked.map(x => `<a class="line" href="${timeLink(x.day)}" title="${esc(short(x.title, 200))}"><i>${+x.day.slice(8)}</i>${esc(short(bare(x.title), 70))}</a>`).join("")}${items.length > picked.length ? `<a class="soft" href="${timeLink(m)}">${T(`${items.length - picked.length} more`, `还有 ${items.length - picked.length} 条`)}</a>` : ""}</div>`;
+  const picked = [...spread(things, 10), ...spread(rest, Math.max(0, 10 - Math.min(10, things.length)))].sort((a, b) => b.day.localeCompare(a.day));
+  const line = x => `<a class="line ${hue(x)}" href="${timeLink(x.day)}" title="${esc(short(x.title, 200))}"><span>${esc(short(bare(x.title), 70))}</span>${detailOf(x) ? `<small>${esc(short(detailOf(x), 80))}</small>` : ""}</a>`;
+  const month = ZH ? `<span class="num">${+m.slice(5)}</span><i>月</i>` : `<span class="num">${monthName(m)}</span>`;
+  return `<div class="tile"><a class="head2" href="${timeLink(m)}"><b>${month}</b><span class="soft">${counted(items)}</span></a><svg viewBox="0 0 124 20" preserveAspectRatio="none" aria-hidden="true">${bars}</svg>${[...group(picked, x => x.day)].map(([d, xs]) => `<div class="on-day"><a class="d" href="${timeLink(d)}" aria-label="${dayName(d)}">${+d.slice(8)}</a><div>${xs.map(line).join("")}</div></div>`).join("")}${items.length > picked.length ? `<a class="rest" href="${timeLink(m)}">${T(`${items.length - picked.length} more`, `还有 ${items.length - picked.length} 条`)} ›</a>` : ""}</div>`;
 }
 // The snapshot's title already says what it is.
 const from = x => x.tool === "desktop-snapshot" ? "" : tool(x.tool);
@@ -666,18 +728,17 @@ function calendar(m, days){
   return `<div class="calendar">${week}${"<span></span>".repeat(blank)}${Array.from({length: count}, (_, i) => { const d = `${m}-${String(i + 1).padStart(2, "0")}`, xs = days.get(d); return xs ? `<a href="${timeLink(d)}" aria-label="${dayName(d)}, ${counted(xs)}"><b>${i + 1}</b><i>${xs.length}</i></a>` : `<span class="soft">${i + 1}</span>`; }).join("")}</div>`;
 }
 function timeRow(x){
-  if (x.kind === "life") return `<a class="item" href="${x.href}"><span class="when">${esc(x.at)}</span><b>${esc(short(x.title, 90))}</b><span class="soft">${dots(x.category, x.sources.map(sourceLabel).join(T(", ", "、")))}</span></a>`;
-  const line = x.kind === "talk" ? dots(x.matter, x.when) : x.kind === "chat" ? dots(x.matter, from(x), T(x.n === 1 ? "1 message" : x.n + " messages", x.n + " 条消息")) : dots(x.matter, T("Thought", "想法"));
-  return `<a class="item" href="${x.href}"><span class="when">${esc(x.at)}</span><b>${esc(short(x.title, 90))}</b><span class="soft">${line}</span></a>`;
+  const meta = x.kind === "life" ? dots(x.at, x.category, originOf(x)) : x.kind === "talk" ? dots(x.at, x.matter, x.when) : x.kind === "chat" ? dots(x.at, x.matter, from(x), T(x.n === 1 ? "1 message" : x.n + " messages", x.n + " 条消息")) : dots(x.at, x.matter, T("Thought", "想法"));
+  return `<a class="item entry ${hue(x)}" href="${x.href}"><b>${esc(short(x.title, 90))}</b>${detailOf(x) ? `<p>${esc(short(detailOf(x), 120))}</p>` : ""}<span class="meta">${meta}</span></a>`;
 }
 function timeDetail(x, more){
-  if (x.kind === "life") return `<article class="card"><time>${esc(x.at)}</time><h3>${esc(x.title)}</h3><div class="soft">${dots(x.category, x.sources.map(sourceLabel).join(T(", ", "、")), x.end && T("until " + x.end, "到 " + x.end), x.note)}</div>
-  ${x.details.length ? `<ul>${x.details.map(d => `<li>${esc(d)}</li>`).join("")}</ul>` : ""}${x.refs.length ? `<details><summary>${T("Original records", "原始记录")} (${x.refs.length})</summary>${x.refs.map(r => `<button class="ask" data-ref="${esc(r)}">${esc(r)}</button> `).join("")}<div class="source"></div></details>` : ""}</article>`;
+  if (x.kind === "life") return `<article class="card entry ${hue(x)}"><h3>${esc(x.title)}</h3>
+  ${x.details.length ? `<ul>${x.details.map(d => `<li>${esc(d)}</li>`).join("")}</ul>` : ""}<div class="meta">${dots(x.at, x.category, originOf(x), x.end && T("until " + x.end, "到 " + x.end), x.note)}</div>${x.refs.length ? `<details><summary>${T("Original records", "原始记录")} (${x.refs.length})</summary>${x.refs.map(r => `<button class="ask" data-ref="${esc(r)}">${esc(r)}</button> `).join("")}<div class="source"></div></details>` : ""}</article>`;
   const said = (more.chats[x.chat] || []).map(m => `<a class="said" href="#/chat/${E(x.chat)}/${m.seq}"><span class="soft">${esc(m.time)}</span> ${esc(m.text)}</a>`);
-  if (x.kind === "thought") return `<article class="card"><time>${esc(x.at)}</time>${x.question ? `<p class="soft">${esc(x.question)}</p>` : ""}<p class="words-of">${esc(x.title)}</p><div class="soft">${dots(x.matter, T("Thought", "想法"))} · <a href="${x.href}">${T("Open", "打开")}</a></div></article>`;
+  if (x.kind === "thought") return `<article class="card entry ${hue(x)}"><time>${esc(x.at)}</time>${x.question ? `<p class="soft">${esc(x.question)}</p>` : ""}<p class="words-of">${esc(x.title)}</p><div class="soft">${dots(x.matter, T("Thought", "想法"))} · <a href="${x.href}">${T("Open", "打开")}</a></div></article>`;
   const quotes = x.kind === "talk" ? more.quotes[x.id] || [] : [];
-  return `<article class="card"><time>${esc(x.at)}</time><h3><a href="${x.href}">${esc(x.title)}</a></h3><div class="soft">${dots(x.matter, x.kind === "talk" ? T("Summary", "总结") : from(x), x.when)}${x.chat ? ` · <a href="#/chat/${E(x.chat)}${x.seq ? "/" + x.seq : ""}">${T("Original chat", "聊天原文")}</a>` : ""}</div>
-  ${x.gist ? `<p>${esc(x.gist)}</p>` : ""}${quotes.length ? `<details><summary>${T("Quotes kept in the summary", "总结里记下的原话")}</summary><div class="md">${md(quotes.map(q => "- " + q.replace(/\n\s*/g, " ")).join("\n"))}</div></details>` : ""}
+  return `<article class="card entry ${hue(x)}"><h3><a href="${x.href}">${esc(x.title)}</a></h3>
+  ${x.gist ? `<p>${esc(x.gist)}</p>` : ""}<div class="meta">${dots(x.at, x.matter, x.kind === "talk" ? T("Summary", "总结") : from(x), x.when)}${x.chat ? ` · <a href="#/chat/${E(x.chat)}${x.seq ? "/" + x.seq : ""}">${T("Original chat", "聊天原文")}</a>` : ""}</div>${quotes.length ? `<details><summary>${T("Quotes kept in the summary", "总结里记下的原话")}</summary><div class="md">${md(quotes.map(q => "- " + q.replace(/\n\s*/g, " ")).join("\n"))}</div></details>` : ""}
   ${said.length ? `<h4>${T("What you said", "你当时说的")}</h4>${said.slice(0, 3).join("")}${said.length > 3 ? `<details><summary>${T(`${said.length - 3} more`, `还有 ${said.length - 3} 条`)}</summary>${said.slice(3).join("")}</details>` : ""}` : ""}</article>`;
 }
 /* The same records in the other forms of the overview. All run from now back into the past. */
@@ -736,7 +797,7 @@ function lanes(items){
    Only days with something on them take a place; the newest is on the left, as in the rows. */
 let focusDay = "";
 // Width of a place by its distance from the middle, in days: in full, titles only, then dots.
-const FOCUS_WIDTHS = [[0, 380], [1, 190], [2, 160], [3, 46], [4, 30]];
+const FOCUS_WIDTHS = [[0, 410], [1, 195], [2, 165], [3, 48], [4, 34]];
 function focusWidth(d, scale){
   for (let i = 1; i < FOCUS_WIDTHS.length; i++) { const [a, wa] = FOCUS_WIDTHS[i - 1], [b, wb] = FOCUS_WIDTHS[i]; if (d <= b) return (wa + (wb - wa) * (d - a) / (b - a)) * scale; }
   return FOCUS_WIDTHS.at(-1)[1] * scale;
@@ -758,7 +819,31 @@ function wireFocus(days){
   let p = Math.max(0, focusDay ? list.findIndex(d => d <= focusDay) : 0), frame = 0, idle = 0, drag = null, moved = false;
   const made = new Map(), most = Math.max(1, ...[...$("#focus").parentNode.querySelectorAll(".scrub i")].map(i => +i.dataset.n));
   view.querySelectorAll(".scrub i").forEach(i => i.style.height = (+i.dataset.n ? 4 + 26 * i.dataset.n / most : 1) + "px");
-  const entry = (x, full) => `<a class="ev" href="${x.kind === "life" ? timeLink(x.day) : x.href}"><b>${esc(short(bare(x.title), full ? 120 : 34))}</b>${full ? `<span class="soft">${dots(x.at, x.category || x.matter, x.kind === "chat" ? from(x) || T("Visible text", "可见文本") : x.sources.map(sourceLabel).join(T(", ", "、")))}</span>${x.details?.length ? `<p>${esc(short(x.details.join(T(". ", "。")), 140))}</p>` : x.gist ? `<p>${esc(short(x.gist, 140))}</p>` : ""}` : ""}</a>`;
+  // What was said, for the day that has come to rest in the middle: the detail under a chat that has no summary.
+  const heard = new Map();
+  const first = x => x.kind === "chat" && heard.get(x.day)?.[x.chat]?.[0]?.text;
+  const entry = (x, full) => {
+    const open = `<a class="ev ${hue(x)}" href="${x.kind === "life" ? timeLink(x.day) : x.href}"`;
+    if (!full) return `${open}><b>${esc(short(bare(x.title), 34))}</b></a>`;
+    const detail = detailOf(x), said = !detail && first(x);
+    return `${open}${x.kind === "chat" ? ` data-chat="${esc(x.chat)}"` : ""}><b>${esc(short(bare(x.title), 120))}</b>${detail ? `<p>${esc(short(detail, 140))}</p>` : said ? `<p class="said-first">${esc(short(said, 90))}</p>` : ""}<span class="meta">${dots(x.at, x.category || x.matter, originOf(x))}</span></a>`;
+  };
+  // Fills in without drawing the column again, so that nothing already on screen moves twice.
+  async function listen(){
+    const d = focusDay;
+    if (heard.has(d) || !days.get(d).some(x => x.kind === "chat" && !detailOf(x))) return;
+    const data = await api("day", {d}).catch(() => null);
+    if (!data || !box.isConnected) return;
+    heard.set(d, data.chats);
+    const el = [...made].find(([i]) => list[i] === d)?.[1];
+    if (el?.dataset.level !== "full") return;
+    for (const a of el.querySelectorAll("[data-chat]")) {
+      const text = data.chats[a.dataset.chat]?.[0]?.text;
+      if (!text || a.querySelector("p")) continue;
+      const line = document.createElement("p"); line.className = "said-first"; line.textContent = short(text, 90);
+      a.querySelector(".meta").before(line);
+    }
+  }
   function draw(){
     const W = box.clientWidth, scale = Math.min(1, W / 900 + .12), near = Math.round(p), shown = new Set();
     for (let i = Math.max(0, near - 18); i <= Math.min(list.length - 1, near + 18); i++) {
@@ -770,8 +855,8 @@ function wireFocus(days){
       if (el.dataset.level !== level) {
         el.dataset.level = level; el.className = "place " + level;
         const d = list[i], xs = [...days.get(d)].sort((a, b) => weight(a) - weight(b) || a.at.localeCompare(b.at)), gap = i + 1 < list.length ? Math.round((Date.parse(d) - Date.parse(list[i + 1])) / 864e5) - 1 : 0;
-        el.innerHTML = level === "dot" ? `<button aria-label="${dayName(d)}" title="${dayName(d)} · ${counted(xs)}"></button>`
-          : `<header><a href="${timeLink(d)}">${level === "full" ? d.slice(0, 4) + " · " : ""}${dayName(d)}</a><span class="soft">${counted(xs)}${level === "full" && gap > 0 ? " · " + T(gap + " empty days before the one on the right", "和右边隔了 " + gap + " 天") : ""}</span></header><div class="evs">${xs.slice(0, level === "full" ? 60 : 9).map(x => entry(x, level === "full")).join("")}${level !== "full" && xs.length > 9 ? `<span class="soft">+${xs.length - 9}</span>` : ""}</div>`;
+        el.innerHTML = level === "dot" ? `<button aria-label="${dayName(d)}" title="${dayName(d)} · ${counted(xs)}"><span>${+d.slice(8)}</span></button>`
+          : `<header><a href="${timeLink(d)}" aria-label="${dayName(d)}">${dateMark(d)}</a><span class="soft">${counted(xs)}${level === "full" && gap > 0 ? " · " + T(gap + " empty days before the one on the right", "和右边隔了 " + gap + " 天") : ""}</span></header><div class="evs">${xs.slice(0, level === "full" ? 60 : 9).map(x => entry(x, level === "full")).join("")}${level !== "full" && xs.length > 9 ? `<span class="soft">+${xs.length - 9}</span>` : ""}</div>`;
       }
       el.style.left = x - w / 2 + "px"; el.style.width = Math.max(14, w - 8) + "px";
       el.style.opacity = Math.max(.42, 1 - far * .17).toFixed(2);
@@ -785,9 +870,9 @@ function wireFocus(days){
   function go(target){
     cancelAnimationFrame(frame);
     target = clamp(target);
-    if (still.matches) { p = target; return draw(); }
+    if (still.matches) { p = target; draw(); return listen(); }
     const from = p, start = performance.now();
-    const step = now => { if (!box.isConnected) return; const t = Math.min(1, (now - start) / 260); p = from + (target - from) * (1 - (1 - t) ** 3); draw(); if (t < 1) frame = requestAnimationFrame(step); };
+    const step = now => { if (!box.isConnected) return; const t = Math.min(1, (now - start) / 260); p = from + (target - from) * (1 - (1 - t) ** 3); draw(); if (t < 1) frame = requestAnimationFrame(step); else listen(); };
     frame = requestAnimationFrame(step);
   }
   const UNIT = 170;  // pixels of dragging for one day
@@ -820,6 +905,7 @@ function wireFocus(days){
   view.querySelector(".scrub").onclick = e => { const b = e.target.closest("[data-month]"); if (b) go(list.findIndex(d => d.startsWith(b.dataset.month))); };
   new ResizeObserver(() => box.isConnected && draw()).observe(box);
   draw();
+  listen();
 }
 async function timeline(at, mine){
   const [{chats}, {entries, pending, damaged}] = await Promise.all([api("timeline"), api("life")]);
@@ -853,9 +939,17 @@ async function timeline(at, mine){
   ${level === "all" ? `<div class="row" id="views">${Object.entries(VIEWS).map(([k, name]) => `<button class="btn small" data-view="${k}" aria-pressed="${k === timeView}">${name}</button>`).join("")}</div>` : ""}
   <div class="row crumbs"${level === "all" ? " hidden" : ""}>${crumbs.map(([to, name], i) => i === crumbs.length - 1 ? `<b>${esc(name)}</b>` : `<a href="${to}">${esc(name)}</a><span class="soft">›</span>`).join("")}<span class="push"></span>${step(before, T("‹ Earlier", "‹ 更早"))}${step(after, T("Later ›", "更晚 ›"))}</div>
   ${damaged ? `<p class="warn">${T(damaged + " lines in the timeline files could not be read.", "时间线文件里有 " + damaged + " 行读不出来。")}</p>` : ""}
-  <div class="row" id="show">${[...new Set([...entries.flatMap(e => e.sources), "ai"])].sort((a, b) => Object.keys(SOURCES).indexOf(a) - Object.keys(SOURCES).indexOf(b)).map(k => `<button class="btn small" data-show="${esc(k)}" aria-pressed="${shows(k)}">${esc(sourceLabel(k))}</button>`).join("")}<span class="push"></span><button class="btn small" data-show="work" aria-pressed="${shows("work")}">${T("Coding and work sessions", "写代码等工作聊天")}</button>${entries.some(e => e.minor) ? `<button class="btn small" data-show="minor" aria-pressed="${shows("minor")}">${T("Orders and notices", "订单和通知")}</button>` : ""}</div>
+  <div class="row" id="show">${[...new Set([...entries.flatMap(e => e.sources), "ai"])].sort((a, b) => Object.keys(SOURCES).indexOf(a) - Object.keys(SOURCES).indexOf(b)).map(k => `<button class="btn small s-${esc(k)}" data-show="${esc(k)}" aria-pressed="${shows(k)}">${esc(sourceLabel(k))}</button>`).join("")}<span class="push"></span><button class="btn small" data-show="work" aria-pressed="${shows("work")}">${T("Coding and work sessions", "写代码等工作聊天")}</button>${entries.some(e => e.minor) ? `<button class="btn small" data-show="minor" aria-pressed="${shows("minor")}">${T("Orders and notices", "订单和通知")}</button>` : ""}</div>
   <div class="row">${entries.some(e => e.category) ? `<select id="tc" aria-label="${T("Filter by kind", "按类别筛选")}"><option value="">${T("Every kind", "所有类别")}</option>${[...new Set(entries.map(e => e.category).filter(Boolean))].map(c => `<option value="${esc(c)}"${c === timeCategory ? " selected" : ""}>${esc(c)}</option>`).join("")}</select>` : ""}<select id="tm" aria-label="${T("Filter by matter", "按事情筛选")}"><option value="">${T("Every matter", "所有事情")}</option>${matters.map(m => `<option value="${esc(m)}"${m === timeMatter ? " selected" : ""}>${esc(m)}</option>`).join("")}</select><label class="soft">${T("Go to date", "跳到日期")} <input type="date" id="td" value="${level === "day" ? esc(at) : ""}" min="${dayKeys[0] || ""}" max="${dayKeys.at(-1) || ""}"></label></div>
-  ${body || `<p class="soft">${T("Nothing here", "这里没有记录")}${timeMatter ? T(" for this matter", "（按当前筛选的事情）") : ""}.</p>`}`;
+  <div class="tl-body">${body || `<p class="soft">${T("Nothing here", "这里没有记录")}${timeMatter ? T(" for this matter", "（按当前筛选的事情）") : ""}.</p>`}</div>`;
+  // It moves only when something else is shown, not when a switch is turned.
+  const now = level + at + (level === "all" ? timeView : "");
+  if (now !== shownAs) {
+    const el = view.querySelector(".tl-body"), box = el.getBoundingClientRect();
+    if (zoomFrom) el.style.transformOrigin = `${zoomFrom[0] - box.left}px ${zoomFrom[1] - box.top}px`;
+    el.classList.add("in");
+    shownAs = now; zoomFrom = null;
+  }
   $("#tm").onchange = e => { timeMatter = e.target.value; redraw(); };
   if ($("#views")) $("#views").onclick = e => { const b = e.target.closest("[data-view]"); if (!b) return; timeView = b.dataset.view; store.set("vault-time-view", timeView); redraw(); };
   if ($("#focus")) wireFocus(days);
