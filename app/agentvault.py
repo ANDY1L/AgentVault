@@ -2097,6 +2097,8 @@ def save_note(text):
 
 def note_prompt():
     text = prompt_file().read_text(encoding="utf-8").rstrip()
+    text = text.replace("整理成一份 Markdown 总结，存进我的个人知识库。", "整理成一份 Markdown 总结，供我存入个人知识库。", 1)
+    text += L("\n\nReply here in this chat with the Markdown summary only. I will save it locally.", "\n\n请直接在当前聊天中返回 Markdown 总结，由我在本地存入。")
     tree = by_category(load_notes())
     if tree:
         text += L("\n\nTopics I already have: ", "\n\n我已有的主题：") + L(", ", "、").join(topic_names()) + L(". If this conversation is about the same matter, use the existing name exactly; otherwise choose a new one.", "。如果这次谈的是同一件事，请原样使用已有的主题名；否则再起新的。")
