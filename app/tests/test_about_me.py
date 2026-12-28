@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
+from unittest import mock
 import zipfile
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -83,6 +84,29 @@ class AboutMe(unittest.TestCase):
         r = self.ask(do="import", text=ANSWER.replace("摄影 |", "摄影。 |"), source="Claude")
         self.assertEqual((r["added"], r["known"]), (0, 3))
         self.assertNotIn("undo", r)
+
+    def test_numbers_of_documents_and_passwords_are_refused(self):
+        for text in ["身份证 11010519491231002X", "SSN 123-45-6789", "护照号码是 E12345678", "passport number: X1234567", "卡号 4111 1111 1111 1111", "收据 IOE0123456789",
+                     "密码是 hunter2!", "password: letmein", "my password is abc123", "银行账号：6222-0211-2345"]:
+            with self.assertRaises(ValueError, msg=text):
+                me.change({"do": "add", "chapter": "base", "text": text})
+            self.assertNotEqual(me.without_numbers(text), text)
+        for text in ["护照 2030 年到期", "护照 2030-05-01 到期", "password managers are useful", "我总是忘记密码", "电话在 2026-12-28 打过", "跑了 10000 米，用了 4567 秒", "GitHub 账号 ANDY1L",
+                     "F-1 身份，2026-05-15 毕业", "时间戳 1766900000000", "密码学课程 CS642", "房租 1500 到 2000 美元", "身份证明 2026 12 28 前交", "PIN 码记不住"]:
+            self.assertEqual(me.without_numbers(text), text)
+
+    def test_the_version_for_an_ai_never_keeps_what_became_private(self):
+        me.change({"do": "add", "chapter": "fun", "text": "爱好甲"})
+        id = me.load()["entries"][0]["id"]
+        ai = self.vault / me.SHARED
+        self.assertIn("爱好甲", ai.read_text())
+        with mock.patch.object(me.av, "write_json", side_effect=OSError(28, "No space left")), self.assertRaises(OSError):
+            me.change({"do": "local", "id": id, "local": True})
+        self.assertNotIn("爱好甲", ai.read_text())
+        me.change({"do": "local", "id": id, "local": True})
+        ai.write_text("爱好甲")  # as if an earlier version had been interrupted
+        me.page()
+        self.assertNotIn("爱好甲", ai.read_text())
 
     def test_only_the_latest_change_can_be_undone(self):
         first = self.ask(do="add", text="住在一座小城", chapter="home")["undo"]
