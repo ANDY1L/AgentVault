@@ -131,7 +131,7 @@ class AboutMe(unittest.TestCase):
                            "memories": {"memories": list(memories), "memory_num_tokens": 9}, "summary": None, "instructions": None, **parts}, ensure_ascii=False, indent=2)
 
     def test_an_exported_chatgpt_memory_is_kept_as_it_came_and_can_be_looked_up(self):
-        film = {"id": "1", "content": "User photographs on film.", "created_timestamp": 1772625600.5, "last_updated": None, "updated_at": "2026-03-05", "conversation_id": "11111111-2222-4333-8444-555555555555", "status": "warm"}
+        film = {"id": "1", "content": "User photographs on film.", "created_timestamp": 1772000000.5, "last_updated": {"actor": "assistant", "timestamp": 1772643600.5}, "updated_at": "2026-03-05", "conversation_id": "11111111-2222-4333-8444-555555555555", "status": "warm"}
         file = self.exported("one@example.com", film, {"id": "2", "content": "Key " + SECRET}, problems=["custom instructions: HTTP 500"],
                              summary={"sections": [{"title": "Overview", "description": "Studies statistics.\n\n- Likes tea."}]}, instructions={"about_model_message": "Answer in Chinese.", "enabled": True})
         r = self.ask(do="import", text=file, source="ChatGPT")
@@ -178,9 +178,9 @@ class AboutMe(unittest.TestCase):
         ids = ["11111111-2222-4333-8444-555555555555", "99999999-2222-4333-8444-555555555555"]
         for n, cid in enumerate(ids, 1):
             words = "我觉得清晨的街道最好拍，你说呢" if n == 1 else "周末想去看海"
-            chat = {"id": cid, "conversation_id": cid, "title": f"t{n}", "create_time": 1772600000 + n, "update_time": 1772600100 + n, "current_node": "b", "mapping": {
+            chat = {"id": cid, "conversation_id": cid, "title": f"t{n}", "create_time": 1772643600 + n, "update_time": 1772643700 + n, "current_node": "b", "mapping": {
                 "a": {"id": "a", "parent": None, "message": None},
-                "b": {"id": "b", "parent": "a", "message": {"id": "b", "author": {"role": "user"}, "create_time": 1772600050, "content": {"content_type": "text", "parts": [words]}}}}}
+                "b": {"id": "b", "parent": "a", "message": {"id": "b", "author": {"role": "user"}, "create_time": 1772643650, "content": {"content_type": "text", "parts": [words]}}}}}
             with zipfile.ZipFile(self.vault / f"export-{n}.zip", "w") as z:
                 z.writestr("conversations.json", json.dumps([chat]))
                 z.writestr("user.json", json.dumps({"id": f"user-{n}"}))
