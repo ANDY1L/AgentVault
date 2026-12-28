@@ -212,7 +212,7 @@ Cleaning is the only operation that deletes from the raw archive. It requires a 
 
 ## 12. Tests
 
-There are 52 tests, using Python's built-in `unittest` and temporary folders. They do not read real chats. They cover collection and restore, concurrent updates, quote checks, cleaning safeguards, MCP access limits, web page access control, and both languages.
+The tests use Python's built-in `unittest` and temporary folders, and GitHub runs them on macOS for every pull request. They do not read real chats. They cover collection and restore, concurrent updates, quote checks, cleaning safeguards, MCP access limits, web page access control, and both languages.
 
 ```sh
 python3 -m unittest discover -s app/tests

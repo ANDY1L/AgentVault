@@ -12,6 +12,9 @@
 !/docs/DESIGN.zh.md
 !/app/
 !/launchers/
+!/.github/
+/.github/*
+!/.github/workflows/
 !/config/
 /config/*
 !/config/config.example.json

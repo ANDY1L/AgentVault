@@ -39,6 +39,8 @@ case "$1" in
     fi ;;
   import)
     line "Choose the ZIP file from ChatGPT's data export. If there are several, select them all." "请选择 ChatGPT 官方导出的 ZIP；如果有好几个，请一起选中。"
+    say "Type c to check the export only, or press Return to import: " "只检查导出文件请输入 c，直接回车则导入："
+    read -r agentvault_check
     say "Press Return to choose. If Safari already unpacked it into a folder, type f first: " "按回车开始选。如果 Safari 已经自动解压成文件夹，先输入 f 再按回车："
     read -r agentvault_reply
     if [[ "$agentvault_reply" == [fF]* ]]; then
@@ -47,8 +49,12 @@ case "$1" in
       agentvault_text="$(osascript -e 'set chosen to ""' -e 'repeat with x in (choose file of type {"public.zip-archive", "public.json"} with multiple selections allowed)' -e 'set chosen to chosen & POSIX path of x & linefeed' -e 'end repeat' -e 'chosen' 2>/dev/null)"
     fi
     if [[ -n "$agentvault_text" ]]; then
-      line "Importing. Many chats can take a few minutes…" "正在导入，聊天多时需要几分钟……"
-      vault import-chats "${(@f)agentvault_text}"; agentvault_result=$?
+      if [[ "$agentvault_check" == [cC] ]]; then
+        vault check-export "${(@f)agentvault_text}"; agentvault_result=$?
+      else
+        line "Importing. Many chats can take a few minutes…" "正在导入，聊天多时需要几分钟……"
+        vault import-chats "${(@f)agentvault_text}"; agentvault_result=$?
+      fi
     else
       line "Cancelled. Nothing was imported." "已取消，没有导入。"
     fi ;;

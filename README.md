@@ -124,6 +124,19 @@ python3 app/agentvault.py resume 'travel plan'
 - **Quotes are checked**: quotes and message numbers on a topic page are looked up in the chats, with a warning if they are not found.
 - **Uncertain results say so**: passing mentions are listed separately and marked "Not confident".
 - **Missing data is reported**: you get a warning if a chat folder cannot be read or nothing has been collected for over a day.
+- **Optional desktop sync**. A separate local Codex schedule can use the desktop history and thread tools through `app/desktop_bridge.js` and `app/cloud_sync.py`. It starts with the last seven days, includes archived ChatGPT and Work chats from the signed-in account and saves up to 16 changed conversations per run. See `STATUS.md` for the last run. The app and computer must be available and Codex usage applies. Installing the scripts alone does not create the schedule. Review the configured path and digest after moving or updating the bridge.
+- **Coverage**. Visible text snapshots live in `transcripts/desktop-snapshot/`. Long replies can be truncated. Files, tool history, branches and separate Codex Cloud tasks absent from the listing may be missing. Official imports are tracked separately.
+- **Cloud handovers**. Ask a local agent to save a specific task by title and date. If the desktop app can read the thread, its visible text can be archived separately. Long replies may be truncated. Save code, PRs, test results and attachments separately. Summaries can be pasted directly without a vault ZIP.
+- **Import coverage**. The local ChatGPT listing is compared with official imports by ID and time. Unmatched entries do not prove the execution location or missing text. Choose one account and batch at a time. Type c in the import launcher to check chat files and ZIP member checksums without importing. Memory use still depends on the largest individual chat.
+- **Backup integrity**. Before publishing a snapshot the program checks catalogue and revision references and verifies compressed objects. This adds time to external backups.
+
+The second command consumes the desktop app's read_thread JSON or a list of pages for one conversation in retrieval order. This requires access to that chat. The scheduled collector does not sign in to fetch cloud tasks.
+
+```sh
+python3 app/agentvault.py check-export export.zip
+python3 app/agentvault.py import-thread < thread-pages.json
+```
+- **Conversation dates come from the original chat.** A web AI cannot see when messages were sent and often gives the day of the summary instead. After a summary is saved, the program finds the archived chat in which it was written and uses the days on which you spoke there before asking for the summary for the timeline, the summary index and `resume`. The summary itself is not changed; the result is kept in `index/note-dates.json`. If the chat, or a fuller copy of it, is synced or imported later, the next collection fills in or corrects its dates. A date that a web AI wrote is marked as not verified if it is within three days of saving. Summaries without a reliable date are listed apart at the top of the timeline. When the chat cannot be fetched (Gemini or Claude on the web, for example), write the date in the summary's "Conversation date" line and add "(confirmed)".
 - **Test your search terms**: put the names you normally use in `config/search-cases.json`, then run `python3 app/agentvault.py check-search`.
 
 This requires the same computer, macOS user, and configuration folders. If any of those change, update the sources in `config/config.json` and enable collection again. It does not restore chats to a new account's sidebar or move subscriptions, credentials, or cloud permissions. Whether a model follows the entry point also depends on its tool settings and permissions. If it does not, ask it to read `START-HERE.md` in this folder.

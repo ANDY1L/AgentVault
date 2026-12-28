@@ -5,7 +5,7 @@ It listens on this computer only (127.0.0.1) and every data request needs a
 private key that is new each time it starts, so other users and websites cannot
 read the vault.
 It can add a new summary, change the display language, and keep what the user
-writes on the page (thoughts, favourites, settled questions) in files of its
+writes on the page (thoughts, favourites, settled questions, About me) in files of its
 own. It never changes or deletes chats, summaries, topic pages or rules.
 """
 import argparse
@@ -28,6 +28,10 @@ spec = importlib.util.spec_from_file_location("agentvault", Path(__file__).resol
 av = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(av)
 L = av.L
+spec = importlib.util.spec_from_file_location("about_me", Path(__file__).resolve().with_name("about_me.py"))
+profile = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(profile)
+profile.av = av  # one vault and one language for both
 
 PAGE = Path(__file__).resolve().with_name("web_ui.html")
 PORT = 8737
@@ -42,7 +46,7 @@ def topic_item(t):
 
 def note_item(n):
     f = n["fields"]
-    return {"id": "总结/" + n["path"].name, "title": n["title"], "topic": n["topic"], "category": n["category"], "status": f.get("状态", ""), "source": f.get("来源", ""), "date": f.get("对话日期", ""), "keywords": f.get("关键词", ""), "gist": av.note_gist(n["body"]), "time": n["saved"]}
+    return {"id": "总结/" + n["path"].name, "title": n["title"], "topic": n["topic"], "category": n["category"], "status": f.get("状态", ""), "source": f.get("来源", ""), "date": n["date"]["label"], "basis": n["date"]["basis"], "origin": f"{n['date']['chat']}/{n['date']['message']}" if n["date"]["chat"] else "", "keywords": f.get("关键词", ""), "gist": av.note_gist(n["body"]), "time": n["saved"]}
 
 
 def cleaned(value):
@@ -70,7 +74,7 @@ def overview():
     status = av.read_json(av.VAULT / "index/status.json", {})
     return {"unsorted": av.unsorted(), "topics": [topic_item(t) for t in av.load_topics()], "notes": [note_item(n) for n in av.load_notes()],
             "rules": [{k: r.get(k, "") for k in ["id", "rule", "date", "topic", "quote", "wrong", "by"]} for r in reversed(av.load_rules()) if not r.get("retired")],
-            "collected": av.local(status["finished_at"]) if status.get("finished_at") else "", "warning": warning(status)}
+            "collected": av.local(status["finished_at"]) if status.get("finished_at") else "", "warning": warning(status), "cloud": av.cloud_note(status)}
 
 
 def document(id):
@@ -257,8 +261,13 @@ def matters():
 
 
 def day(note):
-    m = re.search(r"\d{4}-\d\d-\d\d", note["fields"].get("对话日期", ""))
-    return m.group() if m else note["saved"][:10]
+    """The day a conversation began, or no day at all: the day of saving would be a wrong answer."""
+    return note["date"]["day"] or L("date unknown", "日期未知")
+
+
+def by_day(note):
+    """For sorting. A conversation without a date took place on the day it was saved at the latest."""
+    return note["date"]["day"] or note["saved"][:10]
 
 
 def keywords(m):
@@ -429,7 +438,7 @@ def matter_item(m, own=None):
 
 def knowledge():
     own, all = mine(), matters()
-    talks = [{"day": day(n), "matter": m["name"], "id": note_item(n)["id"], "title": n["title"], "gist": av.note_gist(n["body"])} for m in all for n in m["notes"]]
+    talks = [{"day": n["date"]["day"], "end": n["date"]["end"], "when": n["date"]["label"], "basis": n["date"]["basis"], "saved": n["saved"], "matter": m["name"], "id": note_item(n)["id"], "title": n["title"], "gist": av.note_gist(n["body"])} for m in all for n in m["notes"]]
     return {"matters": sorted((matter_item(m, own) for m in all), key=lambda m: m["time"], reverse=True), "talks": talks, "thoughts": own["thoughts"], "settled": own["settled"]}
 
 
@@ -452,8 +461,8 @@ def quotes():
     seen = {squeeze(q["text"]) for q in found}
     for m in everything:
         for n in m["notes"]:
-            if since and n["saved"] <= since:
-                continue
+            if since and n["saved"] <= since or len(n["date"]["day"]) < 10:
+                continue  # already chosen from, or the page could not say how long ago it was said
             told = parts(n["body"], others=True)
             for x in points(told.get("quotes", "")):
                 said = re.search(r"「(.+)」|“(.+)”", x, re.S)
@@ -470,7 +479,7 @@ def export(name):
     if not m:
         raise LookupError(L("Nothing is saved under this name. It may have been renamed.", "没有找到这件事，可能已经改名。"))
     pieces = [f"# {name}", matter_item(m)["summary"], *([m["page"]["body"]] if m["page"] else []), about_me(name)]
-    pieces += [f"# {day(n)} · {n['title']}\n\n{n['body']}" for n in sorted(m["notes"], key=day)]
+    pieces += [f"# {day(n)} · {n['title']}\n\n{n['body']}" for n in sorted(m["notes"], key=by_day)]
     return {"text": "\n\n".join(x for x in pieces if x) + "\n"}
 
 
@@ -487,7 +496,7 @@ def matter(name):
     if not m:
         raise LookupError(L("Nothing is saved under this name. It may have been renamed.", "没有找到这件事，可能已经改名。"))
     talks = []
-    for n in sorted(m["notes"], key=day):
+    for n in sorted(m["notes"], key=by_day):
         found = parts(n["body"], others=True)
         # A summary written freely has no such section; its own headings then tell how the thinking went.
         steps = stages(found["steps"]) if "steps" in found else [(h, t) for h, t in found.items() if h not in PARTS and not ASIDE.match(h)]
@@ -501,7 +510,7 @@ def matter(name):
 def mentions(m, words):
     """Where the words were said, sorted into how the thinking went, what matters, and what is still open."""
     result = {"thinking": [], "key": [], "open": []}
-    docs = ([(topic_item(m["page"])["id"], m["page"]["updated"][:10], m["page"]["body"])] if m["page"] else []) + [(note_item(n)["id"], day(n), n["body"]) for n in sorted(m["notes"], key=day)]
+    docs = ([(topic_item(m["page"])["id"], m["page"]["updated"][:10], m["page"]["body"])] if m["page"] else []) + [(note_item(n)["id"], day(n), n["body"]) for n in sorted(m["notes"], key=by_day)]
     for id, when, body in docs:
         for part, text in parts(body, others=True).items():
             if ASIDE.match(part):
@@ -539,7 +548,7 @@ def bundle(topic):
     return {"text": text, "skipped": skipped}
 
 
-GET = {"overview": overview, "knowledge": knowledge, "matter": matter, "keyword": keyword, "quotes": quotes, "ideas": ideas, "ideas-prompt": ideas_prompt, "export": export, "doc": document, "chats": chats, "chat": chat, "message": whole_message, "search-docs": search_docs, "search-chats": search_chats, "prompt": lambda: {"text": av.note_prompt()}, "bundle": bundle}
+GET = {"about": profile.page, "overview": overview, "knowledge": knowledge, "matter": matter, "keyword": keyword, "quotes": quotes, "ideas": ideas, "ideas-prompt": ideas_prompt, "export": export, "doc": document, "chats": chats, "chat": chat, "message": whole_message, "search-docs": search_docs, "search-chats": search_chats, "prompt": lambda: {"text": av.note_prompt()}, "bundle": bundle}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -603,7 +612,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.data({"error": L("Access denied.", "拒绝访问。")}, 403)
         if not self.allowed():
             return self.data({"error": L("Double-click \"Open AgentVault\" to open it again.", "请双击「打开知识库界面」重新打开。")}, 401)
-        if self.path not in ("/api/save", "/api/language", "/api/mine"):
+        if self.path not in ("/api/save", "/api/language", "/api/mine", "/api/about"):
             return self.data({"error": L("There is no such page.", "没有这个页面。")}, 404)
 
         def received():
@@ -624,7 +633,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError(L("Not saved: the content is not text.", "没有保存：内容不是文字。"))
             result = av.accept_summary(markdown)
             return {"message": result["message"], "id": "总结/" + Path(result["path"]).name}
-        self.handle_api({"/api/save": save, "/api/language": switch, "/api/mine": lambda: change(received())}[self.path])
+        self.handle_api({"/api/save": save, "/api/language": switch, "/api/mine": lambda: change(received()), "/api/about": lambda: profile.change(received())}[self.path])
 
 
 def serve(port=PORT):

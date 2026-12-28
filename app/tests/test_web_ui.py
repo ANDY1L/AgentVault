@@ -176,7 +176,7 @@ class WebPage(unittest.TestCase):
 
     def test_old_words_come_with_what_was_going_on(self):
         note = "---\n主题: 买自行车\n标题: 话\n对话日期: 2026-10-02\n存入时间: %s\n---\n\n## 一句话：这次我在想什么\n\n想换个上班的办法。\n\n## 我是怎么一步步想过来的\n\n### 1. 先算路程\n\n「%s」\n\n## 最能代表我当时想法的原话\n\n1. 「%s」\n"
-        for name, saved, said in [("旧", "2026-10-02 10:00", "我其实只是想每天骑车上班"), ("新", "2026-12-01 10:00", "下雨天我还是想骑车去")]:
+        for name, saved, said in [("旧", "2026-10-10 10:00", "我其实只是想每天骑车上班"), ("新", "2026-12-01 10:00", "下雨天我还是想骑车去")]:
             (self.vault / f"对话总结/{name}.md").write_text(note % (saved, said, said))
         all = self.get("quotes")[1]["quotes"]
         self.assertEqual({q["text"] for q in all}, {"我其实只是想每天骑车上班", "下雨天我还是想骑车去"})
