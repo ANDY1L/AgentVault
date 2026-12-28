@@ -121,6 +121,7 @@
 python3 app/agentvault.py check-export export.zip
 python3 app/agentvault.py import-thread < thread-pages.json
 ```
+- **对话日期来自原聊天**。网页 AI 看不到消息的发送时间，常把总结当天写成对话日期。存入总结后，程序会在本机存档里找到写出这份总结的原聊天，用你在请求总结之前发消息的日子排时间线、目录和 `resume`。总结原文不改，结果放在 `index/note-dates.json`。原聊天或更完整的版本晚些才同步或导入的，下次采集时自动补上或更正。网页 AI 写的日期如果离存入不到三天，会标成“日期待核对”。还对不上的单独列在时间线顶部，不会冒充当天。Gemini、Claude 网页版等取不到原聊天的，可在总结文件的“对话日期”里写上日期，后面加“（已确认）”。
 - **检查找得准不准**：把你平时的叫法写进 `config/search-cases.json`（只留在本机），再运行 `python3 app/agentvault.py check-search`，它会告诉你哪几个叫法找错了。
 - 显示的时间都是这台电脑的本地时间；聊天原文里的时间保持原样，是 UTC。
 - 网页版 AI 读不到本机文件，仍用 **3 取出总结给别的AI.command**，取出的内容包含主题页。

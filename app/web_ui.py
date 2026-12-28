@@ -42,7 +42,7 @@ def topic_item(t):
 
 def note_item(n):
     f = n["fields"]
-    return {"id": "总结/" + n["path"].name, "title": n["title"], "topic": n["topic"], "category": n["category"], "status": f.get("状态", ""), "source": f.get("来源", ""), "date": f.get("对话日期", ""), "keywords": f.get("关键词", ""), "gist": av.note_gist(n["body"]), "time": n["saved"]}
+    return {"id": "总结/" + n["path"].name, "title": n["title"], "topic": n["topic"], "category": n["category"], "status": f.get("状态", ""), "source": f.get("来源", ""), "date": n["date"]["label"], "basis": n["date"]["basis"], "origin": f"{n['date']['chat']}/{n['date']['message']}" if n["date"]["chat"] else "", "keywords": f.get("关键词", ""), "gist": av.note_gist(n["body"]), "time": n["saved"]}
 
 
 def cleaned(value):
@@ -257,8 +257,13 @@ def matters():
 
 
 def day(note):
-    m = re.search(r"\d{4}-\d\d-\d\d", note["fields"].get("对话日期", ""))
-    return m.group() if m else note["saved"][:10]
+    """The day a conversation began, or no day at all: the day of saving would be a wrong answer."""
+    return note["date"]["day"] or L("date unknown", "日期未知")
+
+
+def by_day(note):
+    """For sorting. A conversation without a date took place on the day it was saved at the latest."""
+    return note["date"]["day"] or note["saved"][:10]
 
 
 def keywords(m):
@@ -429,7 +434,7 @@ def matter_item(m, own=None):
 
 def knowledge():
     own, all = mine(), matters()
-    talks = [{"day": day(n), "matter": m["name"], "id": note_item(n)["id"], "title": n["title"], "gist": av.note_gist(n["body"])} for m in all for n in m["notes"]]
+    talks = [{"day": n["date"]["day"], "end": n["date"]["end"], "when": n["date"]["label"], "basis": n["date"]["basis"], "saved": n["saved"], "matter": m["name"], "id": note_item(n)["id"], "title": n["title"], "gist": av.note_gist(n["body"])} for m in all for n in m["notes"]]
     return {"matters": sorted((matter_item(m, own) for m in all), key=lambda m: m["time"], reverse=True), "talks": talks, "thoughts": own["thoughts"], "settled": own["settled"]}
 
 
@@ -452,8 +457,8 @@ def quotes():
     seen = {squeeze(q["text"]) for q in found}
     for m in everything:
         for n in m["notes"]:
-            if since and n["saved"] <= since:
-                continue
+            if since and n["saved"] <= since or len(n["date"]["day"]) < 10:
+                continue  # already chosen from, or the page could not say how long ago it was said
             told = parts(n["body"], others=True)
             for x in points(told.get("quotes", "")):
                 said = re.search(r"「(.+)」|“(.+)”", x, re.S)
@@ -470,7 +475,7 @@ def export(name):
     if not m:
         raise LookupError(L("Nothing is saved under this name. It may have been renamed.", "没有找到这件事，可能已经改名。"))
     pieces = [f"# {name}", matter_item(m)["summary"], *([m["page"]["body"]] if m["page"] else []), about_me(name)]
-    pieces += [f"# {day(n)} · {n['title']}\n\n{n['body']}" for n in sorted(m["notes"], key=day)]
+    pieces += [f"# {day(n)} · {n['title']}\n\n{n['body']}" for n in sorted(m["notes"], key=by_day)]
     return {"text": "\n\n".join(x for x in pieces if x) + "\n"}
 
 
@@ -487,7 +492,7 @@ def matter(name):
     if not m:
         raise LookupError(L("Nothing is saved under this name. It may have been renamed.", "没有找到这件事，可能已经改名。"))
     talks = []
-    for n in sorted(m["notes"], key=day):
+    for n in sorted(m["notes"], key=by_day):
         found = parts(n["body"], others=True)
         # A summary written freely has no such section; its own headings then tell how the thinking went.
         steps = stages(found["steps"]) if "steps" in found else [(h, t) for h, t in found.items() if h not in PARTS and not ASIDE.match(h)]
@@ -501,7 +506,7 @@ def matter(name):
 def mentions(m, words):
     """Where the words were said, sorted into how the thinking went, what matters, and what is still open."""
     result = {"thinking": [], "key": [], "open": []}
-    docs = ([(topic_item(m["page"])["id"], m["page"]["updated"][:10], m["page"]["body"])] if m["page"] else []) + [(note_item(n)["id"], day(n), n["body"]) for n in sorted(m["notes"], key=day)]
+    docs = ([(topic_item(m["page"])["id"], m["page"]["updated"][:10], m["page"]["body"])] if m["page"] else []) + [(note_item(n)["id"], day(n), n["body"]) for n in sorted(m["notes"], key=by_day)]
     for id, when, body in docs:
         for part, text in parts(body, others=True).items():
             if ASIDE.match(part):
