@@ -257,6 +257,109 @@ def matters():
     return result
 
 
+SAID = 300  # characters of one message shown on a day of the timeline
+QUOTES = 6  # of each summary, on a day of the timeline
+
+
+def said(conn, where="", args=()):
+    """What the user typed themselves, with the local day. Hidden copies, sub-agents and replaced versions are left out."""
+    for r in conn.execute("SELECT s.*,m.seq,m.body,m.timestamp FROM messages m JOIN sessions s ON s.id=m.session_id WHERE ifnull(s.hidden,'')='' AND m.role='user' AND m.timestamp!='' AND ifnull(m.kind,'')!=?" + where + " ORDER BY m.session_id,m.seq", (av.ASIDE, *args)):
+        when = av.local(r["timestamp"])
+        if re.match(r"\d{4}-\d\d-\d\d ", when) and (text := av.typed(r["body"])):
+            yield r, when[:10], when[11:16], text
+
+
+def timeline():
+    """For each day, the chats the user said something in. A conversation without a summary shows up here too."""
+    def work(conn):
+        found, titles = {}, {}
+        for r, on, at, _ in said(conn):
+            x = found.get((on, r["id"]))
+            if x:
+                x["n"] += 1
+                continue
+            if r["id"] not in titles:
+                titles[r["id"]] = av.readable_title(conn, r)
+            found[on, r["id"]] = {"day": on, "id": r["id"], "title": titles[r["id"]], "tool": r["tool"], "seq": r["seq"], "time": at, "n": 1}
+        return {"chats": sorted(found.values(), key=lambda x: (x["day"], x["time"]))}
+    return with_index(work, {"chats": []})
+
+
+def timeline_day(d=""):
+    """One day in detail: the user's own words in each chat, and the quotes in the summaries of conversations that began then."""
+    try:
+        date = dt.date.fromisoformat(d)
+    except ValueError:
+        raise ValueError(L("This is not a date.", "这不是一个日期。")) from None
+
+    def work(conn):
+        chats = {}
+        # Stored times are in UTC, so the neighbouring days are read too and then compared in local time.
+        span = (str(date - dt.timedelta(days=1)), str(date + dt.timedelta(days=2)))
+        for r, on, at, text in said(conn, " AND m.timestamp>=? AND m.timestamp<?", span):
+            if on == d:
+                text = " ".join(av.masked(text).split())  # masked before cutting, as in message()
+                chats.setdefault(r["id"], []).append({"seq": r["seq"], "time": at, "text": text[:SAID] + ("…" if len(text) > SAID else "")})
+        return chats
+    notes = {}
+    for n in av.load_notes():
+        if n["date"]["day"] == d:
+            found = points(parts(n["body"], others=True).get("quotes", ""))
+            if found:
+                notes[note_item(n)["id"]] = found[:QUOTES]
+    return {"chats": with_index(work, {}), "quotes": notes}
+
+
+# Things that happened, gathered from outside the chats (mail, recordings and so on) by scripts or an AI: one JSON
+# object per line in any .jsonl file here. It is private: only this page reads it, and no outside app is given it.
+LIFE = "knowledge/private/timeline"
+LIFE_DATE = re.compile(r"\d{4}-\d\d(-\d\d)?")
+
+
+def life():
+    """The entries of every file, by date. Of two with one id the later file wins. A line {"covers": [months]} hides
+    the entries that other files marked "auto" for those months, as someone has since gone through them by hand.
+    Only a known day goes into the timeline: an entry with "unsure" (why) or a month alone is returned apart, as pending."""
+    found, covered, damaged = {}, {}, 0
+    for path in sorted((av.VAULT / LIFE).glob("*.jsonl")):
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            if not line.strip():
+                continue
+            try:
+                x = json.loads(line)
+                if "covers" in x:
+                    covered.update({str(m): path.name for m in x["covers"]})
+                    continue
+                if not (x["id"] and x["title"] and isinstance(x["title"], str) and LIFE_DATE.fullmatch(x["date"])):
+                    raise ValueError
+                if x["date"][8:]:
+                    dt.date.fromisoformat(x["date"])
+                # A string would pass an item by item check and then break the page, which expects a list.
+                if not all(isinstance(x.get(k, []), list) and all(isinstance(y, str) for y in x.get(k, [])) for k in ["details", "refs", "sources"]):
+                    raise ValueError
+            except (ValueError, TypeError, KeyError):
+                damaged += 1
+                continue
+            text = lambda k: x[k] if isinstance(x.get(k), str) else ""
+            found[str(x["id"])] = ({"id": str(x["id"]), "date": x["date"], "title": x["title"], **{k: text(k) for k in ["time", "end", "category", "note", "unsure"]},
+                                    "sources": x.get("sources") or ["other"], "details": x.get("details", []), "refs": x.get("refs", []), "minor": x.get("minor") is True}, x.get("auto") is True, path.name)
+    entries = [x for x, auto, name in found.values() if not (auto and covered.get(x["date"][:7], name) != name)]
+    entries.sort(key=lambda x: (x["date"], x["time"]))
+    known = lambda x: len(x["date"]) == 10 and not x["unsure"]
+    return {"entries": [x for x in entries if known(x)], "pending": [x for x in entries if not known(x)], "damaged": damaged}
+
+
+def life_record(ref):
+    """One original record that an entry points to."""
+    try:
+        found = av.read_json(av.VAULT / LIFE / "records.json", {}).get(ref)
+    except (ValueError, AttributeError):
+        found = None
+    if not isinstance(found, dict):
+        raise LookupError(L("The original record was not found.", "没有找到这条原始记录。"))
+    return {k: str(found.get(k, "")) for k in ["date", "source", "title", "text", "link", "note"]}
+
+
 def day(note):
     """The day a conversation began, or no day at all: the day of saving would be a wrong answer."""
     return note["date"]["day"] or L("date unknown", "日期未知")
@@ -435,7 +538,7 @@ def matter_item(m, own=None):
 
 def knowledge():
     own, all = mine(), matters()
-    talks = [{"day": n["date"]["day"], "end": n["date"]["end"], "when": n["date"]["label"], "basis": n["date"]["basis"], "saved": n["saved"], "matter": m["name"], "id": note_item(n)["id"], "title": n["title"], "gist": av.note_gist(n["body"])} for m in all for n in m["notes"]]
+    talks = [{"day": n["date"]["day"], "end": n["date"]["end"], "when": n["date"]["label"], "basis": n["date"]["basis"], "saved": n["saved"], "matter": m["name"], "id": note_item(n)["id"], "title": n["title"], "gist": av.note_gist(n["body"]), "chat": n["date"]["chat"]} for m in all for n in m["notes"]]
     return {"matters": sorted((matter_item(m, own) for m in all), key=lambda m: m["time"], reverse=True), "talks": talks, "thoughts": own["thoughts"], "settled": own["settled"]}
 
 
@@ -545,7 +648,7 @@ def bundle(topic):
     return {"text": text, "skipped": skipped}
 
 
-GET = {"about": profile.page, "about-original": profile.original, "links": memory.page, "overview": overview, "knowledge": knowledge, "matter": matter, "keyword": keyword, "quotes": quotes, "ideas": ideas, "ideas-prompt": ideas_prompt, "export": export, "doc": document, "chats": chats, "chat": chat, "message": whole_message, "search-docs": search_docs, "search-chats": search_chats, "prompt": lambda: {"text": av.note_prompt()}, "bundle": bundle}
+GET = {"about": profile.page, "about-original": profile.original, "links": memory.page, "overview": overview, "knowledge": knowledge, "timeline": timeline, "day": timeline_day, "life": life, "record": life_record, "matter": matter, "keyword": keyword, "quotes": quotes, "ideas": ideas, "ideas-prompt": ideas_prompt, "export": export, "doc": document, "chats": chats, "chat": chat, "message": whole_message, "search-docs": search_docs, "search-chats": search_chats, "prompt": lambda: {"text": av.note_prompt()}, "bundle": bundle}
 
 
 class Handler(BaseHTTPRequestHandler):
