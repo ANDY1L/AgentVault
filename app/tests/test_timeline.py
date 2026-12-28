@@ -66,6 +66,27 @@ class Timeline(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ui.timeline_day(bad)
 
+    def test_entries_from_other_sources(self):
+        entry = lambda **x: json.dumps({"title": "t", "sources": ["school-mail"], **x})
+        self.write("knowledge/private/timeline/10-checked.jsonl", "\n".join(['{"covers": ["2024-01"]}', entry(id="a", date="2024-01-05", title="checked", auto=True)]))
+        self.write("knowledge/private/timeline/20-mail.jsonl", "\n".join([
+            entry(id="hidden", date="2024-01-09", auto=True), entry(id="kept", date="2024-01-09"), entry(id="b", date="2024-02", title="month only", auto=True),
+            entry(id="c", date="2024-02-03", title="old"), "not json", entry(id="d", date="2024-13-01"), entry(id="e", date="yesterday")]))
+        self.write("knowledge/private/timeline/30-fix.jsonl", entry(id="c", date="2024-02-03", title="new", minor=True, refs=["R1"]))
+        found = ui.life()
+        self.assertEqual([(x["id"], x["title"]) for x in found["entries"]], [("a", "checked"), ("kept", "t"), ("b", "month only"), ("c", "new")])
+        self.assertEqual(found["damaged"], 3)
+        self.assertTrue(found["entries"][-1]["minor"])
+
+    def test_original_records(self):
+        self.assertEqual(ui.life(), {"entries": [], "damaged": 0})
+        with self.assertRaises(LookupError):
+            ui.life_record("R1")
+        self.write("knowledge/private/timeline/records.json", json.dumps({"R1": {"title": "Ticket", "text": "body"}}))
+        self.assertEqual(ui.life_record("R1")["title"], "Ticket")
+        with self.assertRaises(LookupError):
+            ui.life_record("R2")
+
 
 if __name__ == "__main__":
     unittest.main()

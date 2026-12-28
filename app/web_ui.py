@@ -310,6 +310,52 @@ def timeline_day(d=""):
     return {"chats": with_index(work, {}), "quotes": notes}
 
 
+# Things that happened, gathered from outside the chats (mail, recordings and so on) by scripts or an AI: one JSON
+# object per line in any .jsonl file here. It is private: only this page reads it, and no outside app is given it.
+LIFE = "knowledge/private/timeline"
+LIFE_DATE = re.compile(r"\d{4}-\d\d(-\d\d)?")
+
+
+def life():
+    """The entries of every file, by date. Of two with one id the later file wins. A line {"covers": [months]} hides
+    the entries that other files marked "auto" for those months, as someone has since gone through them by hand."""
+    found, covered, damaged = {}, {}, 0
+    for path in sorted((av.VAULT / LIFE).glob("*.jsonl")):
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            if not line.strip():
+                continue
+            try:
+                x = json.loads(line)
+                if "covers" in x:
+                    covered.update({str(m): path.name for m in x["covers"]})
+                    continue
+                if not (x["id"] and x["title"] and isinstance(x["title"], str) and LIFE_DATE.fullmatch(x["date"])):
+                    raise ValueError
+                if x["date"][8:]:
+                    dt.date.fromisoformat(x["date"])
+                if not all(isinstance(y, str) for k in ["details", "refs", "sources"] for y in x.get(k, [])):
+                    raise ValueError
+            except (ValueError, TypeError, KeyError):
+                damaged += 1
+                continue
+            text = lambda k: x[k] if isinstance(x.get(k), str) else ""
+            found[str(x["id"])] = ({"id": str(x["id"]), "date": x["date"], "title": x["title"], **{k: text(k) for k in ["time", "end", "category", "note"]},
+                                    "sources": x.get("sources") or ["other"], "details": x.get("details", []), "refs": x.get("refs", []), "minor": x.get("minor") is True}, x.get("auto") is True, path.name)
+    entries = [x for x, auto, name in found.values() if not (auto and covered.get(x["date"][:7], name) != name)]
+    return {"entries": sorted(entries, key=lambda x: (x["date"], x["time"])), "damaged": damaged}
+
+
+def life_record(ref):
+    """One original record that an entry points to."""
+    try:
+        found = av.read_json(av.VAULT / LIFE / "records.json", {}).get(ref)
+    except (ValueError, AttributeError):
+        found = None
+    if not isinstance(found, dict):
+        raise LookupError(L("The original record was not found.", "没有找到这条原始记录。"))
+    return {k: str(found.get(k, "")) for k in ["date", "source", "title", "text", "link", "note"]}
+
+
 def day(note):
     """The day a conversation began, or no day at all: the day of saving would be a wrong answer."""
     return note["date"]["day"] or L("date unknown", "日期未知")
@@ -598,7 +644,7 @@ def bundle(topic):
     return {"text": text, "skipped": skipped}
 
 
-GET = {"about": profile.page, "about-original": profile.original, "links": memory.page, "overview": overview, "knowledge": knowledge, "timeline": timeline, "day": timeline_day, "matter": matter, "keyword": keyword, "quotes": quotes, "ideas": ideas, "ideas-prompt": ideas_prompt, "export": export, "doc": document, "chats": chats, "chat": chat, "message": whole_message, "search-docs": search_docs, "search-chats": search_chats, "prompt": lambda: {"text": av.note_prompt()}, "bundle": bundle}
+GET = {"about": profile.page, "about-original": profile.original, "links": memory.page, "overview": overview, "knowledge": knowledge, "timeline": timeline, "day": timeline_day, "life": life, "record": life_record, "matter": matter, "keyword": keyword, "quotes": quotes, "ideas": ideas, "ideas-prompt": ideas_prompt, "export": export, "doc": document, "chats": chats, "chat": chat, "message": whole_message, "search-docs": search_docs, "search-chats": search_chats, "prompt": lambda: {"text": av.note_prompt()}, "bundle": bundle}
 
 
 class Handler(BaseHTTPRequestHandler):
