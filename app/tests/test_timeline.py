@@ -79,6 +79,13 @@ class Timeline(unittest.TestCase):
         self.assertEqual(found["damaged"], 3)
         self.assertTrue(found["entries"][-1]["minor"])
 
+    def test_text_where_a_list_belongs_is_damaged(self):
+        entry = lambda **x: json.dumps({"date": "2025-03-03", "title": "t", **x})
+        self.write("knowledge/private/timeline/10-a.jsonl", "\n".join([entry(id="a", details="abc"), entry(id="b", sources="ai"), entry(id="c", refs="R1"), entry(id="d", details=None), entry(id="ok", details=["abc"])]))
+        found = ui.life()
+        self.assertEqual([x["id"] for x in found["entries"]], ["ok"])
+        self.assertEqual(found["damaged"], 4)
+
     def test_only_a_known_day_goes_into_the_timeline(self):
         entry = lambda **x: json.dumps({"title": "t", **x})
         self.write("knowledge/private/timeline/10-a.jsonl", "\n".join([entry(id="month", date="2024-03"), entry(id="guess", date="2024-03-02", unsure="day of the mail"), entry(id="sure", date="2024-03-02")]))

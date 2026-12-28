@@ -334,7 +334,8 @@ def life():
                     raise ValueError
                 if x["date"][8:]:
                     dt.date.fromisoformat(x["date"])
-                if not all(isinstance(y, str) for k in ["details", "refs", "sources"] for y in x.get(k, [])):
+                # A string would pass an item by item check and then break the page, which expects a list.
+                if not all(isinstance(x.get(k, []), list) and all(isinstance(y, str) for y in x.get(k, [])) for k in ["details", "refs", "sources"]):
                     raise ValueError
             except (ValueError, TypeError, KeyError):
                 damaged += 1
