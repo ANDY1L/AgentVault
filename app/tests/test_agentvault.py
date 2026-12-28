@@ -2,6 +2,7 @@ import contextlib
 import importlib.util
 import json
 from pathlib import Path
+import shutil
 import sqlite3
 import subprocess
 import tempfile
@@ -25,7 +26,7 @@ class ArchiveIntegration(unittest.TestCase):
             p.mkdir(parents=True, exist_ok=True)
         av.VAULT = self.vault
         (self.vault / "对话总结").mkdir()  # a vault begun in Chinese
-        av.write_json(self.vault / "config/config.json", {"language": "zh", "min_free_bytes": 1, "sources": [{"tool": "codex", "root": str(self.codex)}, {"tool": "claude-code", "root": str(self.claude)}], "external_backup": {"enabled": False}, "zstd_path": "/opt/homebrew/bin/zstd"})
+        av.write_json(self.vault / "config/config.json", {"language": "zh", "min_free_bytes": 1, "sources": [{"tool": "codex", "root": str(self.codex)}, {"tool": "claude-code", "root": str(self.claude)}], "external_backup": {"enabled": False}, "zstd_path": shutil.which("zstd")})
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -79,7 +80,7 @@ class ArchiveIntegration(unittest.TestCase):
     def test_compressed_rollouts_and_wal_snapshot(self):
         source = self.seed()
         zst = self.codex / "sessions/compressed.jsonl.zst"
-        subprocess.run(["/opt/homebrew/bin/zstd", "-q", str(source), "-o", str(zst)], check=True)
+        subprocess.run([shutil.which("zstd"), "-q", str(source), "-o", str(zst)], check=True)
         live = sqlite3.connect(self.codex / "state_5.sqlite")
         live.execute("PRAGMA journal_mode=WAL")
         live.execute("CREATE TABLE threads (id text)")
