@@ -5,7 +5,7 @@ It listens on this computer only (127.0.0.1) and every data request needs a
 private key that is new each time it starts, so other users and websites cannot
 read the vault.
 It can add a new summary, change the display language, and keep what the user
-writes on the page (thoughts, favourites, settled questions) in files of its
+writes on the page (thoughts, favourites, settled questions, About me) in files of its
 own. It never changes or deletes chats, summaries, topic pages or rules.
 """
 import argparse
@@ -28,6 +28,10 @@ spec = importlib.util.spec_from_file_location("agentvault", Path(__file__).resol
 av = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(av)
 L = av.L
+spec = importlib.util.spec_from_file_location("about_me", Path(__file__).resolve().with_name("about_me.py"))
+profile = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(profile)
+profile.av = av  # one vault and one language for both
 
 PAGE = Path(__file__).resolve().with_name("web_ui.html")
 PORT = 8737
@@ -544,7 +548,7 @@ def bundle(topic):
     return {"text": text, "skipped": skipped}
 
 
-GET = {"overview": overview, "knowledge": knowledge, "matter": matter, "keyword": keyword, "quotes": quotes, "ideas": ideas, "ideas-prompt": ideas_prompt, "export": export, "doc": document, "chats": chats, "chat": chat, "message": whole_message, "search-docs": search_docs, "search-chats": search_chats, "prompt": lambda: {"text": av.note_prompt()}, "bundle": bundle}
+GET = {"about": profile.page, "overview": overview, "knowledge": knowledge, "matter": matter, "keyword": keyword, "quotes": quotes, "ideas": ideas, "ideas-prompt": ideas_prompt, "export": export, "doc": document, "chats": chats, "chat": chat, "message": whole_message, "search-docs": search_docs, "search-chats": search_chats, "prompt": lambda: {"text": av.note_prompt()}, "bundle": bundle}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -608,7 +612,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.data({"error": L("Access denied.", "拒绝访问。")}, 403)
         if not self.allowed():
             return self.data({"error": L("Double-click \"Open AgentVault\" to open it again.", "请双击「打开知识库界面」重新打开。")}, 401)
-        if self.path not in ("/api/save", "/api/language", "/api/mine"):
+        if self.path not in ("/api/save", "/api/language", "/api/mine", "/api/about"):
             return self.data({"error": L("There is no such page.", "没有这个页面。")}, 404)
 
         def received():
@@ -629,7 +633,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError(L("Not saved: the content is not text.", "没有保存：内容不是文字。"))
             result = av.accept_summary(markdown)
             return {"message": result["message"], "id": "总结/" + Path(result["path"]).name}
-        self.handle_api({"/api/save": save, "/api/language": switch, "/api/mine": lambda: change(received())}[self.path])
+        self.handle_api({"/api/save": save, "/api/language": switch, "/api/mine": lambda: change(received()), "/api/about": lambda: profile.change(received())}[self.path])
 
 
 def serve(port=PORT):
