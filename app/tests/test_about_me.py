@@ -92,7 +92,7 @@ class AboutMe(unittest.TestCase):
                 me.change({"do": "add", "chapter": "base", "text": text})
             self.assertNotEqual(me.without_numbers(text), text)
         for text in ["护照 2030 年到期", "护照 2030-05-01 到期", "password managers are useful", "我总是忘记密码", "电话在 2026-12-28 打过", "跑了 10000 米，用了 4567 秒", "GitHub 账号 ANDY1L",
-                     "F-1 身份，2026-05-15 毕业", "时间戳 1766900000000", "密码学课程 CS642", "房租 1500 到 2000 美元", "身份证明 2026 12 28 前交", "PIN 码记不住"]:
+                     "临时身份，2030-06-15 到期", "时间戳 1766900000000", "密码学课程 XY100", "房租 1500 到 2000 美元", "身份证明 2026 12 28 前交", "PIN 码记不住"]:
             self.assertEqual(me.without_numbers(text), text)
 
     def test_the_version_for_an_ai_never_keeps_what_became_private(self):
