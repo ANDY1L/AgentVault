@@ -98,7 +98,7 @@ case "$1" in
   language)
     print "1  English"
     print "2  中文"
-    print -n "Type 1 or 2, then press Return / 输入 1 或 2，再按回车: "
+    say "Type 1 or 2, then press Return: " "输入 1 或 2，再按回车："
     read -r agentvault_reply
     case "$agentvault_reply" in
       1) vault language en; agentvault_result=$? ;;

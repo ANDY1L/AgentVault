@@ -40,7 +40,7 @@
 
 ## 切换语言
 
-在网页界面点 **English / 中文** 按钮，双击 **Switch language.command**，或运行 `python3 app/agentvault.py language zh`（或 `en`）。
+默认显示英文，选择中文后才显示中文。在网页界面点 **English / 中文** 按钮，双击 **Switch language.command**，或运行 `python3 app/agentvault.py language zh`（或 `en`）。
 
 - 会改变：提示文字、自动生成的页面、总结提示词，以及两个工具全局指令里的那段说明。
 - 不会改变：聊天、总结、主题页的内容，以及文件夹的名字。中文和英文的总结、主题页都能读取。

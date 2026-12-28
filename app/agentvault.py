@@ -104,7 +104,7 @@ def config():
 
 
 def language():
-    """Return "en" or "zh": the setting in config.json, else Chinese for a vault that began in Chinese, else English."""
+    """Return "en" or "zh". English unless the user chose Chinese, also for a vault that began in Chinese."""
     path = VAULT / "config/config.json"
     try:
         st = path.stat()
@@ -117,7 +117,7 @@ def language():
         except (ValueError, OSError):
             chosen = None  # the command that needs the settings will report it
         _LANGUAGE.update(key=key, chosen=chosen if chosen in ("en", "zh") else None)
-    return _LANGUAGE["chosen"] or ("zh" if (VAULT / NAMES["notes"][1]).is_dir() else "en")
+    return _LANGUAGE["chosen"] or "en"
 
 
 _LANGUAGE = {}
@@ -3659,7 +3659,7 @@ def english_names(also=(), apply=False):
         english = {p.read_text(encoding="utf-8").split()[-1]: "launchers/" + p.name for p in (Path(__file__).resolve().parents[1] / "launchers").glob("*.command")}
         listed = [f"  {earlier_path(old)}  ->  {new}" for old, new in pairs] + [f"  {older_launcher(x)[0].relative_to(VAULT)}  ->  {english.get(x, 'launchers/')}" for x in launchers]
         return L("These names would change:", "这些名字会改：") + "\n" + "\n".join(listed) + "\n\n" + L("Topic names, titles and everything written in the files stay as they are; only paths that point to the renamed files are corrected. Nothing has been changed yet. To rename, add --apply; --undo brings the old names back.", "主题名、标题和文件里写的内容都不变，只更正指向这些文件的路径。现在还没有改动。要改名请加 --apply；之后可以用 --undo 改回来。")
-    chosen, before = language(), read_json(VAULT / RENAMES, {})
+    before = read_json(VAULT / RENAMES, {})
     with notes_lock(), notes_lock("copies"):
         # Recorded first, so that an interrupted run can be undone as well.
         write_json(VAULT / RENAMES, {"at": now(), "renamed": [*before.get("renamed", []), *pairs], "launchers": [*before.get("launchers", []), *launchers]})
@@ -3668,9 +3668,6 @@ def english_names(also=(), apply=False):
         except OSError:
             write_json(VAULT / RENAMES, before) if before else (VAULT / RENAMES).unlink()
             raise
-        cfg = config()
-        if cfg and cfg.get("language") != chosen:  # until now it could follow from the folder's name
-            write_json(VAULT / "config/config.json", {**cfg, "language": chosen})
         for x in launchers:
             older_launcher(x)[0].unlink()
         if (tools := older_launcher("collect")[0].parent).is_dir():

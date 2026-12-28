@@ -61,7 +61,7 @@ Double-click a file in the `launchers` folder:
 
 ## Language
 
-AgentVault works in English and Chinese. Use the button in the web page, the `Switch language` launcher, or `python3 app/agentvault.py language en` (or `zh`).
+AgentVault works in English and Chinese. It is in English until you choose Chinese. Use the button in the web page, the `Switch language` launcher, or `python3 app/agentvault.py language en` (or `zh`).
 
 Switching changes messages, generated pages, the summary prompt, and the section in the tools' global instructions. It does not translate or rename your chats, summaries, topic pages, or folders. Summaries and topic pages in either language can be read at any time. Knowledge candidates keep the labels of the language they were found in.
 

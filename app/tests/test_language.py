@@ -94,9 +94,10 @@ class Languages(unittest.TestCase):
         with self.assertRaises(ValueError):
             av.set_language("fr")
 
-    def test_a_chinese_vault_stays_chinese_and_keeps_its_folders(self):
+    def test_a_chinese_vault_is_english_until_chosen_and_keeps_its_folders(self):
         (self.vault / "对话总结").mkdir()
-        self.assertEqual(av.language(), "zh")
+        self.assertEqual(av.language(), "en")
+        av.set_language("zh")
         av.save_note("---\n主题: 花园\n标题: 选植物\n---\n\n想种玫瑰。")
         av.set_language("en")
         self.assertIn("Saved", av.save_note(NOTE)["message"])
@@ -112,9 +113,10 @@ class Languages(unittest.TestCase):
         self.assertEqual([x for x in self.files() if not x.isascii()], [av.load_notes()[0]["path"].relative_to(self.vault).as_posix()])
 
     def begun_in_chinese(self):
-        """A vault with everything that an older version named in Chinese."""
+        """A vault with everything that an older version named in Chinese, used in Chinese."""
         for old in [self.vault / "对话总结", self.vault / "knowledge/topics/历史版本", self.vault / "knowledge/附件/旅行"]:
             old.mkdir(parents=True)
+        av.set_language("zh")
         av.collect(auto_backup=False)
         av.save_note("---\n主题: 花园\n类别: 家\n标题: 选植物 (春)\n---\n\n想种玫瑰。")
         av.classify("花园", "生活")
