@@ -105,7 +105,7 @@ def read_document(id, offset=0):
 
 
 def summary_format():
-    return av.note_prompt(av.outside(av.load_topics(), av.load_notes())[1]) + L("\nThere is no need to output a code block for the user to copy this time. Pass the complete summary to save_summary, then tell the user which topic it was saved under.\n", "\n这次不用输出代码块给用户复制：写好后直接把完整总结交给 save_summary，再告诉用户存在哪个主题下。\n")
+    return av.note_prompt() + L("\nThere is no need to output a code block for the user to copy this time. Pass the complete summary to save_summary, then tell the user which topic it was saved under.\n", "\n这次不用输出代码块给用户复制：写好后直接把完整总结交给 save_summary，再告诉用户存在哪个主题下。\n")
 
 
 def save_summary(markdown):

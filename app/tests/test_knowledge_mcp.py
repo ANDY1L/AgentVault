@@ -1,10 +1,13 @@
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from unittest import mock
 
 SCRIPT = Path(__file__).resolve().parents[1] / "knowledge_mcp.py"
 spec = importlib.util.spec_from_file_location("knowledge_mcp", SCRIPT)
@@ -115,9 +118,111 @@ class KnowledgeServer(unittest.TestCase):
         self.assertTrue(self.call("read_document", id="总结/借书一.md")[1])
         with self.assertRaises(ValueError):
             mcp.av.keep_private("没有这个")
-        # A mistake in the setting must not open everything.
-        mcp.av.write_json(config, {"language": "zh", "private_topics": "图书证办理"})
-        self.assertTrue(self.call("list_topics")[1])
+        # A mistake in the list must not open everything.
+        for damaged in ['"图书证办理"', "{", "[1]"]:
+            (self.vault / mcp.av.PRIVATE).write_text(damaged)
+            self.assertTrue(self.call("list_topics")[1], damaged)
+
+    def notes(self, **notes):
+        for name, (topic, body) in notes.items():
+            (self.vault / f"对话总结/{name}.md").write_text(f"---\n主题: {topic}\n标题: {name}\n---\n\n{body}\n")
+
+    def with_copy(self):
+        folder = self.vault.parent / (self.vault.name + "-copy")
+        self.addCleanup(mcp.av.shutil.rmtree, folder, True)
+        mcp.av.write_json(self.vault / "config/config.json", {"language": "zh", "shared_copy_folder": str(folder)})
+        return folder, lambda: "\n".join(p.name + p.read_text() for p in folder.glob("*.md"))
+
+    def served(self):
+        return "\n".join(d["title"] + d["raw"] for d in mcp.documents())
+
+    def test_names_that_look_alike_are_the_same_private_topic(self):
+        self.notes(a=("Café 计划", "密甲"), b=("Cafe\u0301  计划", "密乙"), c=("café\u3000计划", "密丙"), d=("咖啡计划", "公开丁"), e=("两个  空格", "密戊"))
+        mcp.av.keep_private("CAFÉ计划")
+        mcp.av.keep_private("两个  空格")
+        for secret in ["密甲", "密乙", "密丙", "密戊"]:
+            self.assertNotIn(secret, self.served())
+        self.assertIn("公开丁", self.served())
+        mcp.av.keep_private("café计划", undo=True)
+        self.assertIn("密乙", self.served())
+
+    def test_a_summary_that_a_private_page_cites_is_private_too(self):
+        self.notes(引用=("借书记录", "密引用"))
+        page = self.vault / "knowledge/topics/图书证.md"
+        page.write_text(page.read_text() + "\n见 [记录](../../对话总结/引用.md)\n")
+        self.assertIn("密引用", self.served())
+        mcp.av.keep_private("图书证办理")
+        self.assertNotIn("密引用", self.served())
+
+    def test_other_commands_do_not_undo_the_mark(self):
+        self.notes(旧=("旧名", "密旧"), 新=("新名", "密新"))
+        mcp.av.classify("旧名", under="新名")
+        mcp.av.keep_private("新名")
+        self.assertIn("仍然不给", mcp.av.classify("旧名", under="旧名")["message"])
+        self.assertNotIn("密旧", self.served())
+        mcp.av.keep_private("旧名", undo=True)
+        self.assertIn("密旧", self.served())
+        (self.vault / "config/config.json").unlink()
+        self.assertNotIn("密新", self.served())
+        # A page that was renamed by hand is open again, so the status says so.
+        mcp.av.keep_private("图书证办理")
+        self.assertEqual(mcp.av.private_problems(), [])
+        page = self.vault / "knowledge/topics/图书证.md"
+        page.write_text(page.read_text().replace("主题: 图书证办理", "主题: 换了名"))
+        self.assertIn("图书证办理", " ".join(mcp.av.private_problems()))
+
+    def test_marking_while_a_collection_updates_the_copy(self):
+        self.notes(密=("要藏的", "密内容"))
+        folder, copied = self.with_copy()
+        mcp.av.share_copies()
+        real, computed, go_on = mcp.av.shared_files, threading.Event(), threading.Event()
+
+        def slow():
+            files = real()
+            if not computed.is_set():
+                computed.set()
+                go_on.wait(5)
+            return files
+        with mock.patch.object(mcp.av, "shared_files", slow):
+            collecting = threading.Thread(target=mcp.av.share_copies)
+            marking = threading.Thread(target=mcp.av.keep_private, args=["要藏的"])
+            collecting.start()
+            computed.wait(5)
+            marking.start()
+            marking.join(0.3)
+            go_on.set()
+            collecting.join(5)
+            marking.join(5)
+        self.assertNotIn("密内容", copied())
+
+    def test_the_answer_tells_where_older_copies_are(self):
+        self.notes(密=("要藏的", "密内容"), 名=("别名甲", "另一份"))
+        folder, copied = self.with_copy()
+        mcp.av.share_copies()
+        sent = folder / mcp.av.N("inbox") / "回.md"
+        sent.write_text("---\n主题: 要藏的\n标题: 回\n---\n\n写回的密")
+        os.utime(sent, (1, 1))
+        mcp.av.share_copies()
+        real = mcp.av.atomic
+
+        def full(path, data):
+            if folder in Path(path).parents:
+                raise OSError(28, "No space left")
+            return real(path, data)
+        with mock.patch.object(mcp.av, "atomic", full):
+            message = mcp.av.keep_private("要藏的")["message"]
+        self.assertIn("可能还有旧内容", message)
+        self.assertIn("回-", message)
+        # The private file is gone even so.
+        self.assertFalse((folder / "密.md").exists())
+        old = folder.with_name(folder.name + "2")
+        self.addCleanup(mcp.av.shutil.rmtree, old, True)
+        mcp.av.write_json(self.vault / "config/config.json", {"language": "zh", "shared_copy_folder": str(old)})
+        self.assertEqual(mcp.av.share_copies(), [])
+        self.assertIn(str(folder), mcp.av.keep_private("别名甲")["message"])
+        # A name that is only an alias of a page leaves the page readable, and the answer says so.
+        self.notes(别=("借书资格", "x"))
+        self.assertIn("只是主题页“图书证办理”的别名", mcp.av.keep_private("借书资格")["message"])
 
     def test_bad_requests_get_errors_not_crashes(self):
         self.assertTrue(self.call("search_knowledge")[1])

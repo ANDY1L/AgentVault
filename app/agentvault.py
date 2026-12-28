@@ -1211,7 +1211,7 @@ def collect(force=False, rebuild=False, auto_backup=True, databases=False):
     unfinished = (VAULT / UNFINISHED).exists()
     if not (changed or force or rebuild or unfinished or outdated() or report["errors"] or previous.get("errors")) and previous.get("counts") and not (auto_backup and backup_due(cfg)):
         # Nothing new: refresh the time only, without rewriting every index.
-        previous["errors"] = generate_notes_index() + share_copies()
+        previous["errors"] = generate_notes_index() + share_copies() + private_problems()
         previous["finished_at"] = now()
         status_write(previous)
         return {"result": L("Nothing new", "没有新内容"), "finished_at": previous["finished_at"], "errors": previous["errors"]}
@@ -1272,7 +1272,7 @@ def collect(force=False, rebuild=False, auto_backup=True, databases=False):
         report["missing_referenced_assets"] = len(missing)
         generate_knowledge(conn)
         conn.commit()  # the summaries look up their dates through a connection of their own
-        report["errors"].extend(generate_notes_index() + share_copies())
+        report["errors"].extend(generate_notes_index() + share_copies() + private_problems())
         generate_start(conn)
         report["counts"] = {"sources": len(catalogue), "sessions": conn.execute("SELECT count(*) FROM sessions").fetchone()[0], "messages": conn.execute("SELECT coalesce(sum(messages),0) FROM sessions").fetchone()[0], "candidates": conn.execute("SELECT count(*) FROM candidates").fetchone()[0]}
         report["by_tool"] = {row[0]: row[1] for row in conn.execute("SELECT tool,count(*) FROM sessions GROUP BY tool")}
@@ -1912,10 +1912,10 @@ NOTE_FIELD = field_pattern("主题", "类别", "标题", "来源", "对话日期
 
 
 @contextlib.contextmanager
-def notes_lock():
+def notes_lock(name="notes"):
     """Short waiting lock, separate from the long collection lock."""
     (VAULT / ".tmp").mkdir(parents=True, exist_ok=True)
-    with (VAULT / ".tmp/notes.lock").open("a+") as f:
+    with (VAULT / f".tmp/{name}.lock").open("a+") as f:
         if fcntl:
             fcntl.flock(f, fcntl.LOCK_EX)
         yield
@@ -2313,6 +2313,7 @@ def classify(topic, category="", under=""):
         raise ValueError(L("Use --category to give a category, or --as to name the topic to merge into.", "请用 --category 写类别，或用 --as 写要合并到哪个主题。"))
     with notes_lock():
         groups, notes = load_groups(), load_notes()
+        served = {n["path"] for n in outside(load_topics(), notes)[1]}
         known = {n["fields"].get("主题") or L("No topic", "未分类") for n in notes} | {n["topic"] for n in notes}
         for name in filter(None, [topic, under]):
             if name not in known:
@@ -2326,10 +2327,18 @@ def classify(topic, category="", under=""):
         shown = groups["合并"].get(topic, topic)
         if category:
             groups["类别"][shown] = category
+        # Taken out of a private topic, or moved to another one, it stays private until the user says otherwise.
+        listed = private_names()
+        moved = {n["fields"].get("主题") or n["topic"]: None for n in notes if under and n["path"] not in served and topic in (n["topic"], n["fields"].get("主题"))}
+        kept = [x for x in moved if same_name(x) not in map(same_name, listed)]
+        if kept:
+            write_json(VAULT / PRIVATE, [*listed, *kept])
         write_json(VAULT / N("notes") / N("groups"), groups)
         write_notes_index()
         now = next((n for n in load_notes() if n["topic"] == shown), None)
     merged = L(f"\"{topic}\" is now part of the topic \"{shown}\". ", f"“{topic}”现在归在主题“{shown}”下。") if shown != topic else ""
+    if kept:
+        merged += L(f"Still not given to Gemini and Muse: {', '.join(kept)}. keep-private --undo allows it. ", f"“{'、'.join(kept)}”仍然不给 Gemini 和 Muse 读，要放开请用 keep-private --undo。")
     return {"message": L(f"{merged}Topic \"{shown}\" is in the category \"{now['category'] if now else category or unsorted()}\". No summary was changed.", f"{merged}主题“{shown}”在类别“{now['category'] if now else category or unsorted()}”下。总结原文没有改动。"), "path": str(VAULT / N("notes") / N("index"))}
 
 
@@ -2400,9 +2409,9 @@ def save_note(text):
     return {"message": place, "path": str(path)}
 
 
-def note_prompt(notes=None):
-    """notes: the summaries whose topic names may be shown; all of them by default."""
-    notes = load_notes() if notes is None else notes
+def note_prompt():
+    """Pasted into chats on the web, so it leaves out the names of private topics."""
+    notes = outside(load_topics(), load_notes())[1]
     text = prompt_file().read_text(encoding="utf-8").rstrip()
     text = text.replace("整理成一份 Markdown 总结，存进我的个人知识库。", "整理成一份 Markdown 总结，供我存入个人知识库。", 1)
     text += L("\n\nReply here in this chat with the Markdown summary only. I will save it locally.", "\n\n请直接在当前聊天中返回 Markdown 总结，由我在本地存入。")
@@ -2551,42 +2560,106 @@ def lost_entries(old, new):
     return [x for x in entries(old) if x not in whole and not any(difflib.SequenceMatcher(None, x, y, autojunk=False).ratio() >= 0.6 for y in kept)]
 
 
-def private_topics():
-    """Names of the topics that are not given to outside apps, in lower case."""
-    names = config().get("private_topics", [])
+PRIVATE = "config/private-topics.json"  # not in config.json, which other commands write as a whole
+
+
+def same_name(name):
+    """One form for names that look alike: capitals, spaces and full-width letters make no difference."""
+    return squeeze(unicodedata.normalize("NFKC", name)).casefold()
+
+
+def private_names():
+    names = read_json(VAULT / PRIVATE, [])
     if not isinstance(names, list) or not all(isinstance(x, str) for x in names):
         # Serving everything because of a typing mistake would be the worse error.
-        raise ValueError(L("\"private_topics\" in config/config.json must be a list of topic names.", "config/config.json 里的 private_topics 应为主题名的列表。"))
-    return {x.casefold() for x in names}
+        raise ValueError(L(f"{PRIVATE} must be a list of topic names.", f"{PRIVATE} 应为主题名的列表。"))
+    return names
+
+
+def by_matter(topics, notes):
+    """One entry per matter: its topic page, if any, with its own summaries. Every summary belongs to one matter.
+
+    A page often cites summaries about something else, so a citation only decides when no page has the summary's topic as a name.
+    """
+    result, rest = [{"name": t["name"], "page": t, "notes": []} for t in topics], {}
+    for n in notes:
+        topic = same_name(n["topic"])
+        home = next((m for m in result if topic == same_name(m["name"])), None) or next((m for m in result if topic in map(same_name, m["page"]["aliases"])), None)
+        if not home and (citing := [m for m in result if n["path"].name in m["page"]["raw"]]):
+            home = max(citing, key=lambda m: difflib.SequenceMatcher(None, topic, same_name(m["name"]), autojunk=False).ratio())
+        (home["notes"] if home else rest.setdefault(n["topic"], [])).append(n)
+    return result + [{"name": name, "page": None, "notes": ns} for name, ns in rest.items()]
 
 
 def outside(topics, notes):
     """The topic pages and summaries that apps such as Gemini and Muse may have.
 
-    A page is held back by its own name; summaries also by the aliases of a page that is held back.
+    A page is held back by its own name. A summary is held back by its topic, by an alias of a page that is
+    held back, and wherever the web page shows it under such a page.
     """
-    private = private_topics()
+    private = {same_name(x) for x in private_names()}
     if not private:
         return topics, notes
-    named = private | {a.casefold() for t in topics if t["name"].casefold() in private for a in t["aliases"]}
-    return [t for t in topics if t["name"].casefold() not in private], [n for n in notes if not named & {n["topic"].casefold(), n["fields"].get("主题", "").casefold()}]
+    if private & (nameless := {same_name("No topic"), same_name("未分类")}):
+        private |= nameless  # summaries without a topic are called this, depending on the language
+    hidden = [t for t in topics if same_name(t["name"]) in private]
+    named = private | {same_name(a) for t in hidden for a in t["aliases"]}
+    under = {n["path"] for m in by_matter(topics, notes) if m["page"] in hidden for n in m["notes"]}
+    return [t for t in topics if t not in hidden], [n for n in notes if n["path"] not in under and not named & {same_name(n["topic"]), same_name(n["fields"].get("主题", ""))}]
+
+
+def unknown_private():
+    """Private names that no page or summary has any more, so that a renamed page is noticed."""
+    topics, notes = load_topics(), load_notes()
+    known = {same_name(x) for x in [*(t["name"] for t in topics), *(a for t in topics for a in t["aliases"]), *(n["topic"] for n in notes), *(n["fields"].get("主题", "") for n in notes)]}
+    return [x for x in private_names() if same_name(x) not in known]
 
 
 def keep_private(topic, undo=False):
     """Hold a topic back from outside apps, or stop doing so. Pages and summaries are never edited."""
-    topic = " ".join(topic.split())
     with notes_lock():
-        path = VAULT / "config/config.json"
-        cfg, private = config() or read_json(VAULT / "config/config.example.json", {}), private_topics()
-        known = {n.casefold(): n for n in [*(n["fields"].get("主题") or n["topic"] for n in load_notes()), *topic_names(), *(t["name"] for t in load_topics())]}
-        if topic.casefold() not in (private if undo else known):
-            names = cfg.get("private_topics", []) if undo else known.values()
-            raise ValueError(L(f"There is no such topic: \"{topic}\". Topics: ", f"没有这个主题：“{topic}”。可选的主题：") + L(", ", "、").join(sorted(names)))
-        cfg["private_topics"] = [x for x in cfg.get("private_topics", []) if x.casefold() != topic.casefold()] + ([] if undo else [known[topic.casefold()]])
-        write_json(path, cfg)
+        private, topics, notes = private_names(), load_topics(), load_notes()
+        names = private if undo else [*(t["name"] for t in topics), *(n["topic"] for n in notes), *(n["fields"].get("主题") or n["topic"] for n in notes)]
+        name = next((x for x in names if same_name(x) == same_name(topic)), None)
+        if name is None:
+            raise ValueError(L(f"There is no such topic: \"{topic}\". Topics: ", f"没有这个主题：“{topic}”。可选的主题：") + L(", ", "、").join(sorted(set(names))))
+        write_json(VAULT / PRIVATE, [x for x in private if same_name(x) != same_name(name)] + ([] if undo else [name]))
+        still = next((t["name"] for t in outside(topics, notes)[0] if same_name(name) in map(same_name, t["aliases"])), None)
     problems = share_copies()
-    message = L(f"Outside apps such as Gemini and Muse can read \"{topic}\" again.", f"Gemini、Muse 等外部应用又可以读“{topic}”了。") if undo else L(f"\"{topic}\" is no longer given to outside apps such as Gemini and Muse. Nothing was deleted. Other topics that mention it are not affected.", f"“{topic}”不再给 Gemini、Muse 等外部应用读。内容没有删除；其他主题里顺带提到的不受影响。")
-    return {"message": "\n".join([message, *problems]), "path": str(path)}
+    if undo:
+        message = [L(f"Outside apps such as Gemini and Muse can read \"{name}\" again.", f"Gemini、Muse 等外部应用又可以读“{name}”了。")]
+    elif problems:
+        message = [L(f"\"{name}\" is marked and no longer given to Gemini, but the copy for apps such as Muse could not be updated, so they may still read it there. It is tried again at every collection; until then, check the folder {config().get('shared_copy_folder')}.", f"“{name}”已标记，Gemini 读不到了；但给 Muse 等应用的副本没能更新，里面可能还有旧内容。每次采集都会再试；在那之前请检查这个文件夹：{config().get('shared_copy_folder')}")]
+    else:
+        message = [L(f"\"{name}\" is no longer given to outside apps such as Gemini and Muse. Nothing was deleted from the vault. Other topics that mention it are not affected.", f"“{name}”不再给 Gemini、Muse 等外部应用读。知识库里的内容没有删除；其他主题里顺带提到的不受影响。")]
+    if still and not undo:
+        message.append(L(f"\"{name}\" is only another name of the topic page \"{still}\", so that page can still be read. To hold it back as well, use the name \"{still}\".", f"“{name}”只是主题页“{still}”的别名，那一页仍然能读到。也要藏的话，请用“{still}”这个名字。"))
+    if not undo and (left := sent_back()):
+        message.append(L("These files were written by an outside app and are still in its folder. Delete them there if you want: ", "下面这些是外部应用自己写回的文件，还在它的文件夹里，需要的话请自己删除：") + L(", ", "、").join(left))
+    if not undo and (old := earlier_copies()):
+        message.append(L("Copies from before are still in these folders, which are no longer updated. Delete them if you want: ", "下面这些旧的副本文件夹已经不再更新，里面可能还有以前的内容，需要的话请自己删除：") + L(", ", "、").join(old))
+    return {"message": "\n".join([*message, *problems]), "path": str(VAULT / PRIVATE)}
+
+
+def earlier_copies():
+    """Folders that copies were once written to and that are not the current one."""
+    now, record = config().get("shared_copy_folder"), read_json(VAULT / "config/shared-copies.json", {}) or {}
+    return [x for x in dict.fromkeys([*record.get("earlier", []), record.get("folder")]) if x and (not now or Path(x) != Path(now).expanduser()) and Path(x).is_dir()]
+
+
+def sent_back():
+    """Summaries on private topics that an outside app wrote itself and that are still in its folder."""
+    if not (setting := config().get("shared_copy_folder")):
+        return []
+    inbox, served, found = Path(setting).expanduser() / N("inbox"), {n["path"] for n in outside(load_topics(), load_notes())[1]}, []
+    held = {digest(n["body"]) for n in load_notes() if n["path"] not in served}
+    try:
+        for p in sorted(inbox.rglob("*.md")):
+            if p.is_file() and not p.is_symlink() and digest(parse_note(p.read_text(encoding="utf-8", errors="replace"))[1]) in held:
+                found.append(str(p))
+    except OSError:
+        pass
+    return found
 
 
 RULES = "knowledge/rules.json"
@@ -2747,7 +2820,7 @@ def shared_files():
         lines += [f"### {category}", ""] + [L(f"- {n['path'].name}\n  - {n['topic']}: {n['title']} · {n['saved']}", f"- {n['path'].name}\n  - {n['topic']}：{n['title']} · {n['saved']}") for items in group.values() for n in items] + [""]
     files[N("shared_index")] = "\n".join(lines)
     if prompt_file().exists():
-        files[N("shared_format")] = note_prompt(notes)
+        files[N("shared_format")] = note_prompt()
     return {name: masked(text) for name, text in files.items()}
 
 
@@ -2759,30 +2832,48 @@ def share_copies():
     # Kept outside index/, which may be deleted and rebuilt.
     folder, record = Path(setting).expanduser(), VAULT / "config/shared-copies.json"
     try:
-        home, vault = folder.resolve(), VAULT.resolve()
-        if not folder.is_absolute() or folder.is_symlink() or home.is_relative_to(vault) or vault.is_relative_to(home):
-            raise ValueError(L("The copy folder must be a separate folder outside the vault", "副本文件夹必须是知识库以外的单独文件夹"))
-        before = read_json(record) or read_json(VAULT / "index/shared-copies.json", {})
-        mine = set(before.get("files", [])) if before.get("folder") == str(folder) else set()
-        if not mine and folder.exists() and any(p.name != ".DS_Store" for p in folder.iterdir()):
-            raise ValueError(L("The copy folder already contains other files. Choose an empty folder", "副本文件夹里已有别的文件，请换一个空文件夹"))
-        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        receive_summaries(folder)
-        files = shared_files()
-        # Recorded first, so an interrupted run still knows which files are its own.
-        if mine != set(files):
-            write_json(record, {"folder": str(folder), "files": sorted(mine | set(files))})
-        for name, text in files.items():
-            p = folder / name
-            if p.is_symlink() or not p.is_file() or p.read_bytes() != text.encode("utf-8"):
-                atomic(p, text)
-        for name in mine - set(files):
-            (folder / name).unlink(missing_ok=True)
-        if mine != set(files) or not record.exists():
-            write_json(record, {"folder": str(folder), "files": sorted(files)})
+        # One at a time: an older run could otherwise put back a file that has just been held back.
+        with notes_lock("copies"):
+            return refresh_copies(folder, record)
     except (OSError, ValueError) as e:
         return [L(f"The copy folder was not updated: {e}", f"副本文件夹没有更新：{e}")]
+
+
+def refresh_copies(folder, record):
+    home, vault = folder.resolve(), VAULT.resolve()
+    if not folder.is_absolute() or folder.is_symlink() or home.is_relative_to(vault) or vault.is_relative_to(home):
+        raise ValueError(L("The copy folder must be a separate folder outside the vault", "副本文件夹必须是知识库以外的单独文件夹"))
+    before = read_json(record) or read_json(VAULT / "index/shared-copies.json", {})
+    mine = set(before.get("files", [])) if before.get("folder") == str(folder) else set()
+    earlier = [x for x in dict.fromkeys([*before.get("earlier", []), before.get("folder")]) if x and x != str(folder)]
+    about = {"folder": str(folder), **({"earlier": earlier} if earlier else {})}
+    if not mine and folder.exists() and any(p.name != ".DS_Store" for p in folder.iterdir()):
+        raise ValueError(L("The copy folder already contains other files. Choose an empty folder", "副本文件夹里已有别的文件，请换一个空文件夹"))
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    receive_summaries(folder)
+    files = shared_files()
+    # First of all, so that a full disk or an interruption leaves nothing behind that should be gone.
+    for name in mine - set(files):
+        (folder / name).unlink(missing_ok=True)
+    # Recorded first, so an interrupted run still knows which files are its own.
+    if mine != set(files):
+        write_json(record, {**about, "files": sorted(mine | set(files))})
+    for name, text in files.items():
+        p = folder / name
+        if p.is_symlink() or not p.is_file() or p.read_bytes() != text.encode("utf-8"):
+            atomic(p, text)
+    if mine != set(files) or not record.exists():
+        write_json(record, {**about, "files": sorted(files)})
     return []
+
+
+def private_problems():
+    """A page that was renamed by hand is no longer covered by the list, so say so in the status."""
+    try:
+        unknown = unknown_private()
+    except (OSError, ValueError) as e:
+        return [str(e)]
+    return [L(f"Nothing is called \"{x}\" any more, although it is on the list of private topics. If the page was renamed, mark the new name.", f"不给外部应用读的名单里有“{x}”，但现在没有叫这个名字的内容。如果是改了名，请给新名字也加上标记。") for x in unknown]
 
 
 def refresh_start():

@@ -158,7 +158,7 @@ The first line of the script points to Homebrew's Python 3.13. Change it if your
 
 Tell Codex or Claude Code "do not let outside AI apps read this topic", or run `python3 app/agentvault.py keep-private --topic 'topic name'`. The topic page and its summaries are then no longer listed, found, or served to Gemini, and they are removed from the folder copy described below. Nothing is deleted from the vault, and you still see everything. `--undo` allows reading again.
 
-This does not cover other topics that mention the same matter, or a new summary saved under a different topic name. Codex and Claude Code can still read the whole vault. What an app has already read cannot be taken back.
+This does not cover other topics that mention the same matter, or a new summary saved under a different topic name. If you rename a topic page by hand, mark the new name; the status page reminds you. Copy folders that you used before are not cleaned up. Codex and Claude Code can still read the whole vault. What an app has already read cannot be taken back.
 
 ## Apps that can only read folders (such as Muse)
 

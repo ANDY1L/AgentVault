@@ -10,7 +10,6 @@ own. It never changes or deletes chats, summaries, topic pages or rules.
 """
 import argparse
 import datetime as dt
-import difflib
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
@@ -245,22 +244,15 @@ def points(text):
 
 
 def matters():
-    """One entry per matter: its topic page, if any, with its own summaries. Every summary belongs to one matter.
-
-    A page often cites summaries about something else, so a citation only decides when no page has the summary's topic as a name.
-    """
-    notes, topics, rest = av.load_notes(), av.load_topics(), {}
-    result = [{"name": t["name"], "page": t, "notes": []} for t in topics]
-    for n in notes:
-        topic = n["topic"].casefold()
-        home = next((m for m in result if topic == m["name"].casefold()), None) or next((m for m in result if topic in [x.casefold() for x in m["page"]["aliases"]]), None)
-        if not home and (citing := [m for m in result if n["path"].name in m["page"]["raw"]]):
-            home = max(citing, key=lambda m: difflib.SequenceMatcher(None, topic, m["name"].casefold(), autojunk=False).ratio())
-        (home["notes"] if home else rest.setdefault(n["topic"], [])).append(n)
-    result += [{"name": name, "page": None, "notes": ns} for name, ns in rest.items()]
-    served = {str(x["path"]) for kind in av.outside(topics, notes) for x in kind}
+    """Every matter, with whether it is held back from outside apps and which of its summaries are."""
+    topics, notes = av.load_topics(), av.load_notes()
+    try:
+        served = {x["path"] for kind in av.outside(topics, notes) for x in kind}
+    except ValueError:
+        served = set()  # with a damaged list nothing is served; the user still sees everything here
+    result = av.by_matter(topics, notes)
     for m in result:
-        m["private"] = not any(str(x["path"]) in served for x in ([m["page"]] if m["page"] else m["notes"]))
+        m["private"] = not any(x["path"] in served for x in [*([m["page"]] if m["page"] else []), *m["notes"]])
     return result
 
 
