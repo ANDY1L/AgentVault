@@ -10,7 +10,7 @@ Automatically save your Codex and Claude Code chats on your own Mac, and let dif
 - **Search and browse**: use the local web page or the command line.
 - **Web-based AIs**: save a summary of a ChatGPT (or similar) conversation, or take summaries out to paste elsewhere.
 
-This is a personal project, provided as is. It supports macOS only, in English and Chinese. To learn how it works and why, see the [design document](docs/DESIGN.md).
+This is a personal project, provided as is. It supports macOS only. Messages are in English or Chinese; your own content can be in any language. To learn how it works and why, see the [design document](docs/DESIGN.md).
 
 ## Read this before you use it
 
@@ -57,13 +57,25 @@ Double-click a file in the `launchers` folder:
 | `Show status`, `Verify archive`, `Verify backup` | Check that everything is in order |
 | `Clean old versions` | Preview old versions, then delete them if you confirm |
 | `Enable collection`, `Disable collection` | Turn the scheduled job on or off |
-| `Switch language 切换语言` | Choose English or Chinese |
+| `Switch language` | Choose English or Chinese |
 
 ## Language
 
 AgentVault works in English and Chinese. Use the button in the web page, the `Switch language` launcher, or `python3 app/agentvault.py language en` (or `zh`).
 
 Switching changes messages, generated pages, the summary prompt, and the section in the tools' global instructions. It does not translate or rename your chats, summaries, topic pages, or folders. Summaries and topic pages in either language can be read at any time. Knowledge candidates keep the labels of the language they were found in.
+
+**What you write can be in any language, and is kept in that language.** Summaries, topic pages, rules, and thoughts are recorded in the language you used for them, side by side if you use several. Search looks for the exact characters, so it works in every language. Two helpers know only English and Chinese wording: the automatic selection of knowledge candidates, and spotting a request to save in a chat when working out its dates.
+
+**Files and folders that the program creates have English names**, in either language setting. Vaults that began in Chinese keep their older names until you change them:
+
+```sh
+python3 app/agentvault.py english-names          # preview only
+python3 app/agentvault.py english-names --apply  # rename, and correct paths written in topic pages and manual notes
+python3 app/agentvault.py english-names --undo   # bring the old names back
+```
+
+Names that come from you, such as topic names, do not change. To rename a folder of your own at the same time, add `--also 'knowledge/old=knowledge/new'`.
 
 ## Conversation summaries
 

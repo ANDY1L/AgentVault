@@ -368,7 +368,8 @@ def prompt():
 4. Use "said" only if I said it myself. Anything you summed up or guessed is "inferred".
 5. If something changed over time, write both the old and the new, on separate lines.
 6. No ID numbers, card numbers or passwords.
-7. End with one line saying whether anything was left out.""", f"""请把你记得的、关于我的一切逐条写出来，包括已保存的记忆，以及你从过去聊天里推断出来的内容。
+7. Write each fact in the language I used for it, and do not translate my words. Keep the chapter names and the words basis, said, inferred, date and quote as they are.
+8. End with one line saying whether anything was left out.""", f"""请把你记得的、关于我的一切逐条写出来，包括已保存的记忆，以及你从过去聊天里推断出来的内容。
 
 1. 一行只写一件事，不要合并，不要省略，也不要美化。
 2. 严格使用这个格式：
@@ -377,7 +378,8 @@ def prompt():
 4. 我亲口说过的写“原话”，你自己总结或猜的写“推断”。
 5. 说法前后变过的，新旧都写，各占一行。
 6. 不要写证件号、银行卡号、密码。
-7. 最后单独写一行：还有没有没列出来的内容。""")
+7. 我当时用什么语言说的，就用什么语言写，不要翻译我的话。分类名和“依据、原话、推断、日期”这几个词照抄。
+8. 最后单独写一行：还有没有没列出来的内容。""")
 
 
 def agent_prompt():

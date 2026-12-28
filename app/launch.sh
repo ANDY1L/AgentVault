@@ -21,7 +21,7 @@ case "$1" in
   prompt)
     if agentvault_text="$(vault note-prompt)" && print -r -- "$agentvault_text" | pbcopy; then
       line "The prompt is copied. Paste it into the conversation you want to save, and send it." "提示词已复制。到要保存的那个对话里粘贴并发送。"
-      line "When the AI replies, copy the reply, then double-click \"2 Save summary\"." "AI 回答后，复制它的回答，再双击「2 存入对话总结」。"
+      line "When the AI replies, copy the reply, then double-click \"2 Save summary\"." "AI 回答后，复制它的回答，再双击「2 Save summary」。"
     fi ;;
   save)
     pbpaste | vault save-note; agentvault_result=$? ;;
@@ -87,7 +87,7 @@ case "$1" in
     vault install; agentvault_result=$? ;;
   disable)
     line "This stops saving chats automatically. New Codex and Claude Code conversations will no longer know about this vault." "这会停止自动保存聊天，并让新的 Codex 和 Claude Code 对话不再知道这个知识库。"
-    line "Nothing already saved is deleted. You can turn it on again with \"Enable collection\"." "已经保存的内容不会删除。之后可以双击「启用定时采集」恢复。"
+    line "Nothing already saved is deleted. You can turn it on again with \"Enable collection\"." "已经保存的内容不会删除。之后可以双击「Enable collection」恢复。"
     say "To turn it off, type disable and press Return. To cancel, just press Return: " "确定停用请输入“停用”再按回车，直接按回车则取消："
     read -r agentvault_reply
     if [[ "$agentvault_reply" != "$(say disable 停用)" ]]; then

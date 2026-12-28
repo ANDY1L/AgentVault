@@ -161,7 +161,7 @@ The check proves that the user said the words, not that the agent interpreted th
 
 Each message is written as an English and Chinese pair, side by side in the code: `L("English", "中文")`. This keeps the main program a single file, so the restore tool works in both languages, and a test checks that both halves use the same values. The cost is longer lines, and a third language would need a different approach.
 
-Changing the language never touches saved content. Folder names are fixed by how the vault began, and headers such as `Topic` and `主题` are both accepted. Internally the program uses the Chinese field names, because the first vaults were stored that way.
+Changing the language never touches saved content. File and folder names are English in both languages, headers such as `Topic` and `主题` are both accepted, and what the user writes can be in any language. Vaults begun in Chinese had Chinese names; `english-names` renames them all or not at all, records it first so that it can be undone, and corrects only paths that lead to a renamed file. Internally the program uses the Chinese field names, because the first vaults were stored that way.
 
 ## 8. Security and privacy
 

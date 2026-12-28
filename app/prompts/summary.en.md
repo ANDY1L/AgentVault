@@ -3,6 +3,7 @@ Please turn our entire conversation into one Markdown summary for my personal kn
 I do not want meeting notes or advice. I want a "memoir of my thinking": when I read it years from now, it should take me back to that moment and remind me what I was worried about, what mattered to me, and how I reached the end step by step. I will also give it to other AIs so they can continue from here.
 
 How to write it:
+- Write in the language I mainly used in this conversation, even if this prompt is in another one. That includes the topic, title, category, and subheadings. Quote each of my words in the language I said it, without translating. Only the field names, section headings, status, fact types, and fixed words such as "None" and "unknown" stay as given below.
 - Read the conversation again from start to finish and write in time order. Do not regroup it by category. Each time my thinking changed, give that change its own section.
 - In each section, make clear what question I was thinking about, what I said, what affected me (a piece of information, a number, something you said, a worry), and what my thinking became.
 - Quote my own words often, inside “curly quotes”, exactly as I said them, including casual wording, hesitation, and contradictions. Do not polish them or make me sound more organized.
@@ -59,7 +60,7 @@ Keywords: (separated by commas)
 ## What I had not worked out yet
 
 ## Fact cards
-(For AIs to look up quickly later. Include only what will still be useful, or write "None". One fact per entry, understandable on its own: give full names, numbers, and dates, not "it", "this", or "last time". For things that change, such as prices, versions, and progress, write "as of" a date, or "date unknown" if you cannot see it. Always start each with its type and end with who said it, for example:
+(For AIs to look up quickly later. Include only what will still be useful, or write "None". One fact per entry, understandable on its own: give full names, numbers, and dates, not "it", "this", or "last time". For things that change, such as prices, versions, and progress, write "as of YYYY-MM-DD" when the date can be seen in the conversation; otherwise give no date, and do not write "date unknown". Always start each with its type and end with who said it, for example:
 - [Decision] The most I will spend on a car is $20,000. (I said)
 - [Fact] A certain car has a 3-year warranty. (the AI said, not verified)
 Use only these six types: Decision, Fact, Preference, Worry, Option dropped, Pitfall)

@@ -320,7 +320,7 @@ def ideas_prompt():
 1. Read {start} first, then my recent chats, summaries and topic pages. Look for what I keep coming back to, contradict myself on, or left without an answer. Skip chores and anything a search can settle.
 2. Update {path}. Keep the topics that still fit and never change their id. Remove a topic only if it no longer makes sense and I have written nothing about it (see my-thoughts.json next to it, which you must not change). Aim for 15 to 25 topics.
 3. For each topic: a title that is a real question; "why" in one or two sentences, based only on the records; one or two exact quotes from me, with the chat file and message number, checked against the original; three short questions that open the thinking. No advice, no plans, no guesses about my feelings.
-4. "minutes" is 5, 15 or 30. "matter" is the exact name of a topic page, or empty. Never include passwords, ID numbers or addresses.
+4. Write each topic in the language I used for the matter. "minutes" is 5, 15 or 30. "matter" is the exact name of a topic page, or empty. Never include passwords, ID numbers or addresses.
 5. Keep this shape, valid JSON: {shape}
 6. Also add to {av.VAULT / WORDS}, keeping its shape and its other entries: exact sentences of mine worth meeting again months later, not commands to an AI. For each, "background" says in two or three sentences what was going on, what I was replying to, and what came of it, using only the records. Then set its "updated" to now.
 
@@ -329,7 +329,7 @@ Then tell me briefly which topics are new and which you removed.""", f"""请帮�
 1. 先读 {start}，再看我最近的聊天、对话总结和主题页。找我反复提到的、前后矛盾的、没有想出答案的事。琐事和查一下就有答案的不要。
 2. 更新 {path}。还合适的选题留着，id 不要改。只有已经不成立、而且我没写过想法的才能删（我写的在旁边的 my-thoughts.json 里，不要改它）。总数保持在 15 到 25 个。
 3. 每个选题：标题是一个真正的问题；why 用一两句话说明为什么值得想，只根据记录写；附一两句我的原话，写明聊天文件和消息编号，并回原文核对一字不差；再写三个能打开思路的小问题。不要给建议、不要列计划、不要猜我的心情。
-4. minutes 填 5、15 或 30。matter 填主题页的准确名字，没有就留空。不要写入密码、证件号和住址。
+4. 我当时用什么语言谈的，选题就用什么语言写。minutes 填 5、15 或 30。matter 填主题页的准确名字，没有就留空。不要写入密码、证件号和住址。
 5. 保持这个格式，必须是有效的 JSON：{shape}
 6. 顺便补充 {av.VAULT / WORDS}，保持原来的格式和已有内容：挑几句隔几个月再看仍有意思的我的原话，不要挑给 AI 下的指令。background 用两三句话写清当时在做什么、在回应什么、后来怎样，只根据记录写。写完把它的 updated 改成现在。
 
@@ -601,14 +601,14 @@ class Handler(BaseHTTPRequestHandler):
         if name == url.path or name not in GET:
             return self.data({"error": L("There is no such page.", "没有这个页面。")}, 404)
         if not self.allowed():
-            return self.data({"error": L("Double-click \"Open AgentVault\" to open it again.", "请双击「打开知识库界面」重新打开。")}, 401)
+            return self.data({"error": L("Double-click \"Open AgentVault\" to open it again.", "请双击「Open AgentVault」重新打开。")}, 401)
         self.handle_api(lambda: GET[name](**{k: v[-1] for k, v in parse_qs(url.query).items()}))
 
     def do_POST(self):
         if not self.local_only():
             return self.data({"error": L("Access denied.", "拒绝访问。")}, 403)
         if not self.allowed():
-            return self.data({"error": L("Double-click \"Open AgentVault\" to open it again.", "请双击「打开知识库界面」重新打开。")}, 401)
+            return self.data({"error": L("Double-click \"Open AgentVault\" to open it again.", "请双击「Open AgentVault」重新打开。")}, 401)
         if self.path not in ("/api/save", "/api/language", "/api/mine", "/api/about", "/api/links"):
             return self.data({"error": L("There is no such page.", "没有这个页面。")}, 404)
 
