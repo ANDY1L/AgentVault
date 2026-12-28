@@ -26,6 +26,80 @@ def chat(cid="c1", title="Buying a car", updated=1700000100, last="b2", extra=()
     return {"conversation_id": cid, "title": title, "create_time": 1700000000, "update_time": updated, "current_node": last, "mapping": dict(reversed(nodes))}
 
 
+def said(key, parent, sender, text, at, **more):
+    return {"uuid": key, "parent_message_uuid": parent, "sender": sender, "text": text, "content": [{"type": "text", "text": text}],
+            "created_at": f"2025-03-01T10:00:{at:02d}.000000Z", "attachments": [], "files": [], **more}
+
+
+def claude(cid="k1", updated="2025-03-01T10:05:00Z", extra=()):
+    reply = said("a2", "q2", "assistant", "answer electric", 40, content=[
+        {"type": "thinking", "thinking": "weigh the options"},
+        {"type": "tool_use", "name": "web_search", "input": {"query": "cars"}},
+        {"type": "text", "text": "answer electric"}])
+    pasted = said("q2", "a0", "human", "recommend an electric car", 30, attachments=[{"file_name": "notes.txt", "extracted_content": "range matters"}], files=[{"file_name": "photo.png"}])
+    return {"uuid": cid, "name": "Buying a car", "created_at": "2025-03-01T10:00:00Z", "updated_at": updated, "account": {"uuid": "person-1"},
+            "chat_messages": [said("q0", "0", "human", "hello there", 0), said("a0", "q0", "assistant", "hello", 5),
+                              said("q1", "a0", "human", "recommend a petrol car", 10), said("a1", "q1", "assistant", "answer petrol", 20), pasted, reply, *extra]}
+
+
+class ClaudeImport(unittest.TestCase):
+    def setUp(self):
+        Import.setUp(self)
+
+    def export(self, *args, **more):
+        return Import.export(self, *args, **more)
+
+    def rows(self, *args):
+        return Import.rows(self, *args)
+
+    def test_words_dates_branches_and_what_is_not_the_users(self):
+        r = av.import_chats([self.export([claude()])])
+        self.assertEqual((r["chats"], r["new"], r["searchable"], r["missing_files"], r["problems"]), (1, 1, 1, 1, []))
+        self.assertEqual((r["from"][:10], r["to"][:10]), ("2025-03-01", "2025-03-01"))
+        tool, project, title, path = self.rows("SELECT tool,project,title,transcript FROM sessions")[0]
+        self.assertEqual((tool, project, title), ("claude", "Claude", "Buying a car"))
+        shown, earlier = (self.vault / path).read_text().split("# Other versions")
+        self.assertLess(shown.index("hello there"), shown.index("an electric car"))
+        self.assertNotIn("petrol", shown)
+        self.assertIn("answer petrol", earlier)
+        roles = dict(self.rows("SELECT body,role FROM messages"))
+        self.assertNotIn("weigh the options", roles)  # reasoning is readable, not searched, as for other tools
+        self.assertIn("recorded-reasoning", shown)
+        self.assertIn("weigh the options", shown)
+        self.assertEqual(roles["notes.txt\n\nrange matters"], "attachment")
+        self.assertEqual(roles["answer electric"], "assistant")
+        self.assertEqual(sum(v == "user" for v in roles.values()), 3)
+        self.assertIn("tool", roles.values())
+        self.assertTrue(av.search("electric"))
+        self.assertTrue(av.proven("recommend an electric car"))
+        with self.assertRaises(ValueError):
+            av.proven("range matters")
+        self.assertEqual(self.rows("SELECT account_label FROM sessions")[0][0], av.claude_account("user-1"))
+
+    def test_importing_again_adds_nothing_and_a_longer_chat_updates(self):
+        path = self.export([claude()])
+        av.import_chats([path])
+        before = self.rows("SELECT seq,body FROM messages ORDER BY seq")
+        r = av.import_chats([path])
+        self.assertEqual((r["new"], r["same"]), (0, 1))
+        self.assertEqual(self.rows("SELECT seq,body FROM messages ORDER BY seq"), before)
+        longer = claude(updated="2025-03-02T10:00:00Z", extra=[said("q3", "a2", "human", "thanks", 50)])
+        r = av.import_chats([self.export([longer], name="later.zip")])
+        self.assertEqual((r["updated"], r["chats"]), (1, 1))
+        r = av.import_chats([path])
+        self.assertEqual(r["older"], 1)
+        self.assertIn("thanks", [x[0] for x in self.rows("SELECT body FROM messages")])
+
+    def test_originals_are_kept_byte_for_byte(self):
+        path = self.export([claude()], projects__json="[]")
+        av.import_chats([path])
+        saved = {r["relative_path"]: r for r in av.read_json(self.vault / "raw/catalogue.json").values() if r["kind"] == "file"}
+        with zipfile.ZipFile(path) as z:
+            for name in z.namelist():
+                av.restore_entry(saved[name], self.vault / "raw/objects", self.base / "out")
+                self.assertEqual((self.base / "out").read_bytes(), z.read(name))
+
+
 class Import(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -106,10 +180,10 @@ class Import(unittest.TestCase):
     def test_a_wrong_file_changes_nothing(self):
         wrong = self.base / "photo.zip"
         wrong.write_bytes(b"not a zip")
-        with self.assertRaisesRegex(ValueError, "Not a ChatGPT export"):
+        with self.assertRaisesRegex(ValueError, "Not a chat export"):
             av.import_chats([wrong])
-        with self.assertRaisesRegex(ValueError, "Claude export"):
-            av.import_chats([self.export([{"uuid": "x", "chat_messages": []}])])
+        with self.assertRaisesRegex(ValueError, "mixed"):
+            av.import_chats([self.export([chat(), claude()])])
         self.assertFalse((self.vault / "raw/catalogue.json").exists())
 
     def test_originals_are_restored_byte_for_byte(self):

@@ -101,7 +101,8 @@ A summary leaves things out. To keep the original words, import ChatGPT's offici
 - At the end you see how many chats were new, updated, or already saved, and a list of anything that could not be read.
 - You can import a newer export at any time. Nothing is duplicated, and earlier versions of a chat are kept.
 - If you edited a question or asked for another answer, the version ChatGPT shows comes first. The others are kept: at the end of the readable file, under "Other versions", and with a label on the web page.
-- ChatGPT's export leaves out deleted chats and some tool messages, and this import is not automatic. Group chats are archived but not searchable yet. Claude and Gemini exports are not supported yet.
+- ChatGPT's export leaves out deleted chats and some tool messages, and this import is not automatic. Group chats are archived but not searchable yet. Gemini exports are not supported yet.
+- Claude's export (Settings > Privacy > Export data) is imported the same way; import it separately from ChatGPT's. The newest branch of a chat is shown and the others are listed below it. Reasoning, tool use and attached text are kept apart from your own words. The export does not contain uploaded files, and projects and memory in it are not turned into searchable chats.
 
 ## Web page
 

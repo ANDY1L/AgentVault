@@ -38,7 +38,7 @@ case "$1" in
       line "Nothing was copied." "没有复制任何内容。"
     fi ;;
   import)
-    line "Choose the ZIP file from ChatGPT's data export. If there are several, select them all." "请选择 ChatGPT 官方导出的 ZIP；如果有好几个，请一起选中。"
+    line "Choose the ZIP file from ChatGPT's or Claude's data export. If one export came as several files, select them all." "请选择 ChatGPT 或 Claude 官方导出的 ZIP；同一次导出如果有好几个文件，请一起选中。"
     say "Type c to check the export only, or press Return to import: " "只检查导出文件请输入 c，直接回车则导入："
     read -r agentvault_check
     say "Press Return to choose. If Safari already unpacked it into a folder, type f first: " "按回车开始选。如果 Safari 已经自动解压成文件夹，先输入 f 再按回车："
