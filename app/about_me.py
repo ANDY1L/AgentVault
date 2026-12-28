@@ -8,8 +8,8 @@ computer only". Neither is a topic page, so other apps are never served them.
 An agent can add things for the user to check, but cannot confirm them:
 
     python3 app/about_me.py suggest --source "Codex" --file found.md
-        one per line in the format of prompt(), or the JSON file of Amphora,
-        which holds ChatGPT's saved memories without their chapters
+        one per line in the format of prompt(), or the file that
+        export_chatgpt_memory.js saves, whose entries have no chapter yet
     python3 app/about_me.py unsorted
         what still has no chapter, one per line: ID, tab, text
     python3 app/about_me.py sort --file chapters.txt
@@ -36,6 +36,8 @@ spec.loader.exec_module(av)
 
 STORE = "knowledge/private/about-me.json"
 SHARED = "knowledge/manual/about-me.md"
+EXPORTS = "knowledge/private/chatgpt-memory"  # files from export_chatgpt_memory.js, kept as they came; entries point into them
+SCRIPT = Path(__file__).resolve().with_name("export_chatgpt_memory.js")
 LIMIT = 5000  # characters of one entry
 # Entries in the chapters marked True start out as "this computer only".
 CHAPTERS = [
@@ -69,7 +71,7 @@ def load():
         saved = av.read_json(av.VAULT / STORE, {})
         entries = saved.get("entries", [])
         for e in entries:
-            if not (all(isinstance(e[k], str) for k in ["id", "chapter", "text", "source", "day", "quote", "basis"]) and (e["chapter"] in KEYS or not e["chapter"] and not e["confirmed"]) and isinstance(e.get("chat", ""), str) and all(isinstance(e[k], bool) for k in ["confirmed", "local"]) and all(isinstance(o["day"], str) and isinstance(o["text"], str) for o in e["old"])):
+            if not (all(isinstance(e[k], str) for k in ["id", "chapter", "text", "source", "day", "quote", "basis"]) and (e["chapter"] in KEYS or not e["chapter"] and not e["confirmed"]) and isinstance(e.get("chat", ""), str) and all(isinstance(x, str) for x in e.get("refs", [])) and all(isinstance(e[k], bool) for k in ["confirmed", "local"]) and all(isinstance(o["day"], str) and isinstance(o["text"], str) for o in e["old"])):
                 raise ValueError
         refused = saved.get("refused", [])
         if not all(isinstance(x, str) for x in refused):
@@ -103,7 +105,7 @@ def page():
             saved = {r[0] for r in conn.execute("SELECT id FROM sessions")}
     entries = [{**e, "chat": chat_id(e) if chat_id(e) in saved else ""} for e in data["entries"]]  # only chats that can be opened
     return {"entries": entries, "chapters": [{"id": k, "name": L(en, zh), "local": local, "question": L(q_en, q_zh)} for k, en, zh, local, q_en, q_zh in CHAPTERS],
-            "shared": shared(data), "prompt": prompt(), "agent_prompt": agent_prompt()}
+            "shared": shared(data), "prompt": prompt(), "agent_prompt": agent_prompt(), "script": SCRIPT.read_text(encoding="utf-8")}
 
 
 def same(text):
@@ -150,43 +152,61 @@ def read_lines(text, source):
     return found, unread
 
 
-def read_amphora(data, source):
-    """Entries in the JSON file of Amphora, a browser extension that saves ChatGPT's memory, and what was left out.
+def read_export(data, source, name):
+    """Entries in a file of export_chatgpt_memory.js, and what was left out. Each names its place in the file.
 
-    ChatGPT does not sort its memories, so they come without a chapter. They are its wording, not the user's.
+    The text is taken as it is. Only the user wrote the custom instructions; the rest is ChatGPT's wording.
     """
-    if data.get("platform") != "chatgpt" or not isinstance(data.get("saved") or [], list) or not isinstance(data.get("summary") or {}, dict):
-        raise ValueError(L("Only Amphora's JSON file of a ChatGPT memory can be read.", "只能读 Amphora 从 ChatGPT 导出的 JSON 文件。"))
-    found, unread = [], [p[:200] for p in data.get("problems") or [] if isinstance(p, str)]
+    found, unread = [], [str(p)[:200] for p in data["problems"]]
 
-    def take(text, where, day="", chat=""):
+    def take(text, ref, basis="inferred", part="", day="", chat=""):
         text = text.strip() if isinstance(text, str) else ""
-        if not text or len(text) > LIMIT or av.SECRET.search(text):
-            unread.append(L("Left out: empty, too long, or it looks like it holds a password: ", "没有放进来，内容是空的、太长，或好像有密码：") + av.masked(text)[:100])
+        if not text:
             return
-        cid = re.search(r"/c/([\w-]+)$", chat) if isinstance(chat, str) else None
-        day = day if isinstance(day, str) and re.fullmatch(r"\d{4}-\d\d-\d\d", day) else ""
-        found.append(entry("", text, source=where[:100], day=day, basis="inferred", chat=cid.group(1) if cid else ""))
+        if len(text) > LIMIT or av.SECRET.search(text):
+            unread.append(L("Only in the original file, too long or it looks like it holds a password: ", "只留在原文件里，内容太长或好像有密码：") + av.masked(text)[:100])
+            return
+        found.append(entry("", text, source=(source + part)[:100], day=day, basis=basis, chat=chat, refs=[f"{name}#{ref}"]))
 
-    for m in data.get("saved") or []:
-        m = m if isinstance(m, dict) else {}
-        take(m.get("content"), source, m.get("date"), m.get("chat"))
-    for s in (data.get("summary") or {}).get("sections") or []:
-        s = s if isinstance(s, dict) else {}
-        where = source + L(", memory summary: ", " · 记忆总结：") + str(s.get("title") or "")
-        for line in str(s.get("text") or "").splitlines():
-            if line := re.sub(r"^\s*(?:[-*•]\s+|#+\s+)?", "", line).strip():
-                take(line, where)
+    for i, m in enumerate((data["memories"] or {}).get("memories") or []):
+        stamp = av.utc(m.get("updated_at") or m.get("created_at"))
+        take(m.get("content"), f"memories.memories.{i}", day=av.local(stamp)[:10] if stamp else "", chat=str(m.get("conversation_id") or ""))
+    for i, x in enumerate((data["summary"] or {}).get("sections") or []):
+        for line in str(x.get("description") or "").splitlines():
+            take(re.sub(r"^\s*(?:[-*•]\s+|#+\s+)?", "", line), f"summary.sections.{i}", part=L(", memory summary: ", " · 记忆总结：") + str(x.get("title") or ""))
+    for key, value in (data["instructions"] or {}).items():
+        if key.endswith("_message"):
+            take(value, f"instructions.{key}", "said", L(", custom instructions", " · 自定义指令"))
     return found, unread
 
 
-def amphora(text):
-    """The data of a JSON file, or None for an answer written in lines."""
-    if text.lstrip("\ufeff \r\n\t").startswith("{"):
-        with contextlib.suppress(ValueError):
-            data = json.loads(text.lstrip("\ufeff"))
-            return data if isinstance(data, dict) else None
-        raise ValueError(L("This file is incomplete. Export it again.", "这个文件不完整，请重新导出。"))
+def opened(text):
+    """The data of an export file, or None for an answer written in lines."""
+    if not text.lstrip("\ufeff \r\n\t").startswith("{"):
+        return None
+    try:
+        data = json.loads(text.lstrip("\ufeff"))
+    except ValueError:
+        raise ValueError(L("This file is incomplete. Export it again.", "这个文件不完整，请重新导出。")) from None
+    lists = lambda part, name: part is None or isinstance(part, dict) and isinstance(part.get(name), list) and all(isinstance(x, dict) for x in part[name])
+    if not (data.get("format") == "agentvault-chatgpt-memory" and data.get("version") == 1 and isinstance(data.get("problems"), list) and isinstance(data.get("account"), dict)
+            and lists(data.get("memories", 0), "memories") and lists(data.get("summary", 0), "sections") and isinstance(data.get("instructions", 0), (dict, type(None)))):
+        raise ValueError(L("This is not a file from the export script.", "这不是导出脚本存下的文件。"))
+    return data
+
+
+def original(ref=""):
+    """The place in a kept export file that an entry came from."""
+    name, _, place = ref.partition("#")
+    if not re.fullmatch(r"[0-9a-f]{16}\.json", name) or not (av.VAULT / EXPORTS / name).is_file():
+        raise LookupError(L("The original file was not found.", "没有找到原文件。"))
+    data = part = json.loads((av.VAULT / EXPORTS / name).read_text(encoding="utf-8-sig"))
+    try:
+        for step in place.split("."):
+            part = part[int(step)] if isinstance(part, list) else part[step]
+    except (KeyError, IndexError, TypeError, ValueError):
+        raise LookupError(L("This place was not found in the original file.", "在原文件里没有找到这一处。")) from None
+    return {"file": f"{EXPORTS}/{name}", "account": str(data["account"].get("email") or ""), "exported": av.local(av.utc(data.get("exported_at"))), "text": json.dumps(part, ensure_ascii=False, indent=2)}
 
 
 def chat_id(e):
@@ -209,8 +229,8 @@ def change(asked):
     if not isinstance(asked, dict):
         raise ValueError(L("The request has the wrong format.", "请求格式不对。"))
     action, raw = asked.get("do"), asked.get("text")
-    # Its memories are checked one by one, so that a password in one does not keep out the others.
-    exported = amphora(raw) if action == "import" and isinstance(raw, str) and len(raw) <= av.SUMMARY_LIMIT else None
+    # Its entries are checked one by one, so that a password in one does not keep out the others.
+    exported = opened(raw) if action == "import" and isinstance(raw, str) and len(raw) <= av.SUMMARY_LIMIT * 4 else None
     text = "" if exported else field(asked, "text", av.SUMMARY_LIMIT if action in ("import", "sort") else LIMIT)
     id, chapter = field(asked, "id", 100), field(asked, "chapter", 100)
     source, local, result = field(asked, "source", 100), asked.get("local"), {}
@@ -252,7 +272,13 @@ def change(asked):
             if not e["confirmed"]:
                 data["refused"].append(same(e["text"]))  # so that the next import does not ask again
         elif action == "import":
-            found, unread = read_amphora(exported, source) if exported else read_lines(text, source)
+            if exported:
+                source = "ChatGPT " + str(exported["account"].get("email") or "") if exported["account"].get("email") else source
+                name = av.digest(raw)[:16] + ".json"
+                av.atomic(av.VAULT / EXPORTS / name, raw)
+                found, unread = read_export(exported, source, name)
+            else:
+                found, unread = read_lines(text, source)
             if not found:
                 raise ValueError(L("Nothing could be read. Paste the whole answer to the prompt.", "没有读到内容。请粘贴 AI 按提示词写的整段回答。"))
             known = {*data["refused"], *(same(x["text"]) for x in data["entries"]), *(same(o["text"]) for x in data["entries"] for o in x["old"])}
@@ -261,6 +287,11 @@ def change(asked):
                 if same(x["text"]) not in known:
                     known.add(same(x["text"]))
                     fresh.append(x)
+            # What is already here keeps its wording and gains a pointer to the other place that says it.
+            here = {same(t): e for e in data["entries"] for t in [*(o["text"] for o in e["old"]), e["text"]]}
+            for x in found:
+                if x.get("refs") and (e := here.get(same(x["text"]))):
+                    e["refs"] = list(dict.fromkeys([*e.get("refs", []), *x["refs"]]))
             data["entries"] += fresh
             result = {"added": len(fresh), "known": len(found) - len(fresh), "unread": unread}
         elif action == "sort":
