@@ -584,15 +584,17 @@ const WORK_TOOLS = ["claude-code", "codex"];
 const monthName = (m, long) => new Date(m + "-15T12:00").toLocaleDateString(ZH ? "zh-CN" : "en", {month: long ? "long" : "short", ...(long && {year: "numeric"})});
 const dayName = d => new Date(d + "T12:00").toLocaleDateString(ZH ? "zh-CN" : "en", {weekday: "short", month: "long", day: "numeric"});
 const timeLink = x => "#/time" + (x ? "/" + x : "");
+// A day that only an AI wrote down has not been checked, so it does not place a conversation on the timeline.
+const dated = t => t.day && t.basis !== "written";
 /* Everything that happened on a known day. A summary and the chat it was made from count once on the day they share.
    Another source of records later only has to add entries here, each with a day, a kind, a title and a link. */
 function timeItems(chats, life){
   const matterOf = new Map(talks.filter(t => t.chat).map(t => [t.chat, t.matter])), merged = new Set(), out = [];
   const onDay = new Map(chats.map(c => [c.day + " " + c.id, c]));
-  for (const t of talks) if (t.day) {
+  for (const t of talks) if (dated(t)) {
     const c = t.chat && onDay.get(t.day + " " + t.chat);
     if (c) merged.add(c);
-    out.push({day: t.day, kind: "talk", at: c ? c.time : "", title: t.title, matter: t.matter, gist: t.gist, when: (t.end !== t.day || t.basis === "written") && t.when, id: t.id, chat: c ? c.id : t.chat, seq: c ? c.seq : "", href: "#/doc/" + E(t.id)});
+    out.push({day: t.day, kind: "talk", at: c ? c.time : "", title: t.title, matter: t.matter, gist: t.gist, when: t.end !== t.day && t.when, id: t.id, chat: c ? c.id : t.chat, seq: c ? c.seq : "", href: "#/doc/" + E(t.id)});
   }
   for (const c of chats) if (!merged.has(c)) out.push({day: c.day, kind: "chat", at: c.time, title: c.title, matter: matterOf.get(c.id) || "", tool: c.tool, n: c.n, chat: c.id, seq: c.seq, href: `#/chat/${E(c.id)}/${c.seq}`});
   for (const t of thoughts) out.push({day: t.at.slice(0, 10), kind: "thought", at: t.at.slice(11, 16), title: t.text, matter: t.matter, question: t.question, href: t.matter ? "#/m/" + E(t.matter) : "#/thoughts"});
@@ -641,14 +643,13 @@ function timeDetail(x, more){
   ${said.length ? `<h4>${T("What you said", "你当时说的")}</h4>${said.slice(0, 3).join("")}${said.length > 3 ? `<details><summary>${T(`${said.length - 3} more`, `还有 ${said.length - 3} 条`)}</summary>${said.slice(3).join("")}</details>` : ""}` : ""}</article>`;
 }
 async function timeline(at, mine){
-  const [{chats}, {entries, damaged}] = await Promise.all([api("timeline"), api("life")]);
-  const level = /^\d{4}-\d\d-\d\d$/.test(at) ? "day" : /^\d{4}-\d\d$/.test(at) ? "month" : at === "undated" ? "undated" : "all";
-  // Some entries are known to the month only.
-  const items = timeItems(chats, entries), days = group(items.filter(x => x.day.length > 7), x => x.day), dayKeys = [...days.keys()], months = group(items, x => x.day.slice(0, 7)), monthKeys = [...months.keys()];
+  const [{chats}, {entries, pending, damaged}] = await Promise.all([api("timeline"), api("life")]);
+  const level = /^\d{4}-\d\d-\d\d$/.test(at) ? "day" : /^\d{4}-\d\d$/.test(at) ? "month" : "all";
+  const items = timeItems(chats, entries), days = group(items, x => x.day), dayKeys = [...days.keys()], months = group(items, x => x.day.slice(0, 7)), monthKeys = [...months.keys()];
   const more = level === "day" && days.has(at) ? await api("day", {d: at}) : {chats: {}, quotes: {}};
   if (mine !== turn) return;
-  const undated = talks.filter(t => !t.day && (!timeMatter || t.matter === timeMatter)), matters = [...new Set([...talks, ...thoughts].map(t => t.matter).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const crumbs = [[timeLink(), T("All time", "全部时间")], ...(level === "month" || level === "day" ? [[timeLink(at.slice(0, 7)), monthName(at.slice(0, 7), true)]] : []), ...(level === "day" ? [[timeLink(at), dayName(at)]] : []), ...(level === "undated" ? [[timeLink("undated"), T("No date", "没有日期")]] : [])];
+  const waiting = pending.length + talks.filter(t => !dated(t)).length, matters = [...new Set([...talks, ...thoughts].map(t => t.matter).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const crumbs = [[timeLink(), T("All time", "全部时间")], ...(level === "month" || level === "day" ? [[timeLink(at.slice(0, 7)), monthName(at.slice(0, 7), true)]] : []), ...(level === "day" ? [[timeLink(at), dayName(at)]] : [])];
   // Earlier and later go to the nearest month or day that has something in it.
   const keys = level === "day" ? dayKeys : level === "month" ? monthKeys : [], before = keys.filter(k => k < at).at(-1), after = keys.find(k => k > at);
   const step = (k, label) => k ? `<a class="btn small" href="${timeLink(k)}">${label}</a>` : keys.length ? `<span class="btn small off">${label}</span>` : "";
@@ -656,16 +657,14 @@ async function timeline(at, mine){
   if (level === "all") {
     const first = monthKeys[0], last = monthKeys.at(-1), years = [];
     if (first) for (let y = +last.slice(0, 4); y >= +first.slice(0, 4); y--) years.push(y);
-    body = years.map(y => `<section><h2>${y}</h2><div class="year">${Array.from({length: 12}, (_, i) => `${y}-${String(i + 1).padStart(2, "0")}`).filter(m => m >= first && m <= last).map(m => monthTile(m, months.get(m))).join("")}</div></section>`).join("") + (undated.length ? `<p><a href="${timeLink("undated")}">${T(undated.length + " conversations without a reliable date", undated.length + " 次对话还没有可靠的日期")} ›</a></p>` : "");
+    body = years.map(y => `<section><h2>${y}</h2><div class="year">${Array.from({length: 12}, (_, i) => `${y}-${String(i + 1).padStart(2, "0")}`).filter(m => m >= first && m <= last).map(m => monthTile(m, months.get(m))).join("")}</div></section>`).join("") + (waiting ? `<p><a href="#/dates">${T(waiting + " items whose date is to be confirmed, not on the timeline", waiting + " 条日期待确认，没有放进时间线")} ›</a></p>` : "");
   } else if (level === "month") {
-    body = (months.has(at) ? calendar(at, days) : "") + [...group(months.get(at) || [], x => x.day)].map(([d, xs]) => d.length > 7 ? `<section class="month"><h2><a href="${timeLink(d)}">${dayName(d)}</a></h2><div class="list">${xs.map(timeRow).join("")}</div></section>` : `<section class="month"><h2>${T("Day unknown", "哪天不确定")}</h2><div>${xs.map(x => timeDetail(x, more)).join("")}</div></section>`).join("");
-  } else if (level === "day") {
-    body = (days.get(at) || []).map(x => timeDetail(x, more)).join("");
+    body = (months.has(at) ? calendar(at, days) : "") + [...group(months.get(at) || [], x => x.day)].map(([d, xs]) => `<section class="month"><h2><a href="${timeLink(d)}">${dayName(d)}</a></h2><div class="list">${xs.map(timeRow).join("")}</div></section>`).join("");
   } else {
-    body = `<p class="soft">${T("Their original chats are not on this computer yet. They take their place in the timeline by themselves once the chat is synced or imported from ChatGPT's or Claude's data export. If the chat cannot be fetched (Gemini on the web, for example), write the date in the summary's \"Conversation date\" line and add \"(confirmed)\".", "本机还没有它们的原聊天。等云端同步存到，或用「4 Import ChatGPT chats」导入官方数据后，会自动排进时间线。原聊天取不到时（例如 Gemini 网页版），请在总结文件的“对话日期”里写上日期，后面加“（已确认）”。")}</p><div class="list">${undated.map(t => `<a class="item" href="#/doc/${E(t.id)}"><b>${esc(t.title)}</b><span class="soft">${dots(t.matter, t.when, T("saved ", "存入 ") + t.saved)}</span></a>`).join("")}</div>`;
+    body = (days.get(at) || []).map(x => timeDetail(x, more)).join("");
   }
   view.innerHTML = `<h1>${T("Timeline", "时间线")}</h1>
-  <p class="soft">${level === "all" ? T("Each tile is a month, and each bar in it a day. Open a month, then a day, to read what you said.", "一格是一个月，里面一根柱子是一天。先点月份，再点某一天，看当时说了什么。") : level === "month" ? T("The number under a date is how much there is that day. Open a day to read what you said.", "日期下面的数字是那天的记录数。点日期看当时说了什么。") : level === "day" ? T("What happened this day: conversations, what you said, and things gathered from your mail and recordings. Those were put together by an AI, so check the original records.", "这天的事：对话、你说过的话，以及从邮件和录音里整理出的事。整理的部分是 AI 做的，以原始记录为准。") : ""}</p>
+  <p class="soft">${level === "all" ? T("Each tile is a month, and each bar in it a day. Open a month, then a day, to read what you said.", "一格是一个月，里面一根柱子是一天。先点月份，再点某一天，看当时说了什么。") : level === "month" ? T("The number under a date is how much there is that day. Open a day to read what you said.", "日期下面的数字是那天的记录数。点日期看当时说了什么。") : T("What happened this day: conversations, what you said, and things gathered from your mail and recordings. Those were put together by an AI, so check the original records.", "这天的事：对话、你说过的话，以及从邮件和录音里整理出的事。整理的部分是 AI 做的，以原始记录为准。")}</p>
   <div class="row crumbs">${crumbs.map(([to, name], i) => i === crumbs.length - 1 ? `<b>${esc(name)}</b>` : `<a href="${to}">${esc(name)}</a><span class="soft">›</span>`).join("")}<span class="push"></span>${step(before, T("‹ Earlier", "‹ 更早"))}${step(after, T("Later ›", "更晚 ›"))}</div>
   ${damaged ? `<p class="warn">${T(damaged + " lines in the timeline files could not be read.", "时间线文件里有 " + damaged + " 行读不出来。")}</p>` : ""}
   <div class="row" id="show">${[...new Set([...entries.flatMap(e => e.sources), "ai"])].sort((a, b) => Object.keys(SOURCES).indexOf(a) - Object.keys(SOURCES).indexOf(b)).map(k => `<button class="btn small" data-show="${esc(k)}" aria-pressed="${shows(k)}">${esc(sourceLabel(k))}</button>`).join("")}<span class="push"></span><button class="btn small" data-show="work" aria-pressed="${shows("work")}">${T("Coding and work sessions", "写代码等工作聊天")}</button>${entries.some(e => e.minor) ? `<button class="btn small" data-show="minor" aria-pressed="${shows("minor")}">${T("Orders and notices", "订单和通知")}</button>` : ""}</div>
@@ -674,14 +673,29 @@ async function timeline(at, mine){
   $("#tm").onchange = e => { timeMatter = e.target.value; redraw(); };
   if ($("#tc")) $("#tc").onchange = e => { timeCategory = e.target.value; redraw(); };
   $("#show").onclick = e => { const b = e.target.closest("[data-show]"); if (!b) return; timeShow[b.dataset.show] = !shows(b.dataset.show); store.set("vault-time-show", JSON.stringify(timeShow)); redraw(); };
+  wireRecords();
+  // A day with nothing on it opens its month instead.
+  $("#td").onchange = e => { const d = e.target.value; if (d) location.hash = timeLink(days.has(d) ? d : d.slice(0, 7)); };
+}
+function wireRecords(){
   view.querySelectorAll("[data-ref]").forEach(b => b.onclick = async () => {
     try {
       const r = await api("record", {ref: b.dataset.ref});
       b.closest("details").querySelector(".source").innerHTML = `<div class="soft">${dots(r.date, r.source, r.note)}</div><p><b>${esc(r.title)}</b></p><p class="words-of">${esc(r.text)}</p>${/^https?:\/\//.test(r.link) ? `<a href="${esc(r.link)}" target="_blank" rel="noopener noreferrer">${T("Open the original", "打开原件")}</a>` : r.link ? `<span class="soft">${esc(r.link)}</span>` : ""}`;
     } catch (x) { toast(x.message); }
   });
-  // A day with nothing on it opens its month instead.
-  $("#td").onchange = e => { const d = e.target.value; if (d) location.hash = timeLink(days.has(d) ? d : d.slice(0, 7)); };
+}
+/* What has no certain day stays off the timeline until someone confirms the day. */
+async function datesPage(mine){
+  const {pending} = await api("life");
+  if (mine !== turn) return;
+  const chats = talks.filter(t => !dated(t));
+  const folded = (name, rows) => rows.length ? `<details class="card"><summary>${esc(name)} (${rows.length})</summary><div class="rows"></div></details>` : "";
+  const groups = [[T("Conversations", "对话"), chats.map(t => `<a class="item" href="#/doc/${E(t.id)}"><b>${esc(t.title)}</b><span class="soft">${dots(t.matter, t.when, T("saved ", "存入 ") + t.saved)}</span></a>`)],
+    ...[...group(pending, x => x.sources[0])].map(([k, xs]) => [sourceLabel(k), xs.map(x => `<div class="item"><b>${esc(x.title)}</b><span class="soft">${dots(x.unsure || T("The month only", "只知道月份"), x.date)}</span>${x.details.length ? `<p>${esc(short(x.details.join(" "), 200))}</p>` : ""}${x.refs.length ? `<details><summary>${T("Original records", "原始记录")} (${x.refs.length})</summary>${x.refs.map(r => `<button class="ask" data-ref="${esc(r)}">${esc(r)}</button> `).join("")}<div class="source"></div></details>` : ""}</div>`)])].filter(g => g[1].length);
+  view.innerHTML = `<h1>${T("Dates to be confirmed", "日期待确认")}</h1><p class="soft">${T("The day of these is not certain, so they are not on the timeline. Nothing was deleted. Once a day is confirmed, they take their place.", "这些事哪天发生的还不确定，所以没有放进时间线，内容都还在。日期核实后再放进去。")}</p><p class="soft">${T("For a conversation, write the date in the summary's \"Conversation date\" line and add \"(confirmed)\", or sync or import its original chat.", "对话：在总结文件的“对话日期”里写上日期，后面加“（已确认）”；或者同步、导入它的原聊天。")}</p><p><a href="#/time">‹ ${T("Timeline", "时间线")}</a></p>${groups.map(([name, rows]) => folded(name, rows)).join("") || `<p class="soft">${T("Nothing is waiting.", "没有待确认的。")}</p>`}`;
+  // A list is built when it is first opened: there can be more than a thousand rows.
+  [...view.querySelectorAll("details.card")].forEach((d, i) => d.ontoggle = () => { const box = d.querySelector(".rows"); if (d.open && !box.childElementCount) { box.innerHTML = groups[i][1].join(""); wireRecords(); } });
 }
 async function connections(mine){
   let memory = {entries: [], chapters: []}, problem = "";
@@ -1050,7 +1064,7 @@ $("#menu").onclick = () => openMenu(!$("#nav").classList.contains("open"));
 async function route(){
   takeKey();
   const mine = ++turn, [page = "", a = "", b = ""] = location.hash.replace(/^#\/?/, "").split("/").map(x => { try { return decodeURIComponent(x); } catch { return x; } });
-  const nav = page === "m" ? "all" : page === "k" ? "" : ["doc", "chat", "file", "search", "topics", "notes", "chats", "rules"].includes(page) ? "sources" : page;
+  const nav = page === "m" ? "all" : page === "dates" ? "time" : page === "k" ? "" : ["doc", "chat", "file", "search", "topics", "notes", "chats", "rules"].includes(page) ? "sources" : page;
   document.querySelectorAll("nav .links a").forEach(x => x.getAttribute("href") === "#/" + nav ? x.setAttribute("aria-current", "page") : x.removeAttribute("aria-current"));
   $("#q").value = page === "search" || page === "k" ? a : "";
   document.body.classList.toggle("first", !page); openMenu(false);
@@ -1072,6 +1086,7 @@ async function route(){
     else if (page === "ideas") a ? ideaPage(a) : ideasPage();
     else if (page === "open") openPage();
     else if (page === "time") await timeline(a, mine);
+    else if (page === "dates") await datesPage(mine);
     else if (page === "map") await connections(mine);
     else if (page === "thoughts") thoughtsPage();
     else if (page === "me") await mePage(a, mine);

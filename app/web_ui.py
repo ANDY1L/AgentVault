@@ -318,7 +318,8 @@ LIFE_DATE = re.compile(r"\d{4}-\d\d(-\d\d)?")
 
 def life():
     """The entries of every file, by date. Of two with one id the later file wins. A line {"covers": [months]} hides
-    the entries that other files marked "auto" for those months, as someone has since gone through them by hand."""
+    the entries that other files marked "auto" for those months, as someone has since gone through them by hand.
+    Only a known day goes into the timeline: an entry with "unsure" (why) or a month alone is returned apart, as pending."""
     found, covered, damaged = {}, {}, 0
     for path in sorted((av.VAULT / LIFE).glob("*.jsonl")):
         for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -339,10 +340,12 @@ def life():
                 damaged += 1
                 continue
             text = lambda k: x[k] if isinstance(x.get(k), str) else ""
-            found[str(x["id"])] = ({"id": str(x["id"]), "date": x["date"], "title": x["title"], **{k: text(k) for k in ["time", "end", "category", "note"]},
+            found[str(x["id"])] = ({"id": str(x["id"]), "date": x["date"], "title": x["title"], **{k: text(k) for k in ["time", "end", "category", "note", "unsure"]},
                                     "sources": x.get("sources") or ["other"], "details": x.get("details", []), "refs": x.get("refs", []), "minor": x.get("minor") is True}, x.get("auto") is True, path.name)
     entries = [x for x, auto, name in found.values() if not (auto and covered.get(x["date"][:7], name) != name)]
-    return {"entries": sorted(entries, key=lambda x: (x["date"], x["time"])), "damaged": damaged}
+    entries.sort(key=lambda x: (x["date"], x["time"]))
+    known = lambda x: len(x["date"]) == 10 and not x["unsure"]
+    return {"entries": [x for x in entries if known(x)], "pending": [x for x in entries if not known(x)], "damaged": damaged}
 
 
 def life_record(ref):

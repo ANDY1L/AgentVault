@@ -74,12 +74,22 @@ class Timeline(unittest.TestCase):
             entry(id="c", date="2024-02-03", title="old"), "not json", entry(id="d", date="2024-13-01"), entry(id="e", date="yesterday")]))
         self.write("knowledge/private/timeline/30-fix.jsonl", entry(id="c", date="2024-02-03", title="new", minor=True, refs=["R1"]))
         found = ui.life()
-        self.assertEqual([(x["id"], x["title"]) for x in found["entries"]], [("a", "checked"), ("kept", "t"), ("b", "month only"), ("c", "new")])
+        self.assertEqual([(x["id"], x["title"]) for x in found["entries"]], [("a", "checked"), ("kept", "t"), ("c", "new")])
+        self.assertEqual([x["id"] for x in found["pending"]], ["b"])
         self.assertEqual(found["damaged"], 3)
         self.assertTrue(found["entries"][-1]["minor"])
 
+    def test_only_a_known_day_goes_into_the_timeline(self):
+        entry = lambda **x: json.dumps({"title": "t", **x})
+        self.write("knowledge/private/timeline/10-a.jsonl", "\n".join([entry(id="month", date="2024-03"), entry(id="guess", date="2024-03-02", unsure="day of the mail"), entry(id="sure", date="2024-03-02")]))
+        found = ui.life()
+        self.assertEqual([x["id"] for x in found["entries"]], ["sure"])
+        self.assertEqual([x["id"] for x in found["pending"]], ["month", "guess"])
+        self.write("knowledge/private/timeline/50-confirmed.jsonl", entry(id="guess", date="2024-03-05"))
+        self.assertEqual([x["id"] for x in ui.life()["entries"]], ["sure", "guess"])
+
     def test_original_records(self):
-        self.assertEqual(ui.life(), {"entries": [], "damaged": 0})
+        self.assertEqual(ui.life(), {"entries": [], "pending": [], "damaged": 0})
         with self.assertRaises(LookupError):
             ui.life_record("R1")
         self.write("knowledge/private/timeline/records.json", json.dumps({"R1": {"title": "Ticket", "text": "body"}}))
