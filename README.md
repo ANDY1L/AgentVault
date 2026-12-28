@@ -154,6 +154,12 @@ This requires the same computer, macOS user, and configuration folders. If any o
 
 The first line of the script points to Homebrew's Python 3.13. Change it if your Python is elsewhere. If a new feature does not appear after an update, delete the connector in Gemini and add it again.
 
+### Keep a topic from Gemini and Muse
+
+Tell Codex or Claude Code "do not let outside AI apps read this topic", or run `python3 app/agentvault.py keep-private --topic 'topic name'`. The topic page and its summaries are then no longer listed, found, or served to Gemini, and they are removed from the folder copy described below. Nothing is deleted from the vault, and you still see everything. `--undo` allows reading again.
+
+This does not cover other topics that mention the same matter, or a new summary saved under a different topic name. If you rename a topic page by hand, mark the new name; the status page reminds you. Copy folders that you used before are not cleaned up. Codex and Claude Code can still read the whole vault. What an app has already read cannot be taken back.
+
 ## Apps that can only read folders (such as Muse)
 
 Do not point these apps at the vault itself. Instead, add a line such as `"shared_copy_folder": "/Users/your-name/Documents/Vault copy"` to `config/config.json`. Each collection then copies the summaries, topic pages, and rules there.

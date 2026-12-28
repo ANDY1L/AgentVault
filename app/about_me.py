@@ -92,13 +92,19 @@ def shared(data):
 
 
 def store(data):
+    # The version for an AI first: if only one of the two can be written, it must not be the one that keeps too much.
+    av.atomic(av.VAULT / SHARED, shared(data))
     note = "Private. Do not repeat entries with \"local\": true to other apps. Change this file only through the web page."
     av.write_json(av.VAULT / STORE, {"note": note, **data})
-    av.atomic(av.VAULT / SHARED, shared(data))
 
 
 def page():
-    data = load()
+    with changing, av.notes_lock():
+        data = load()
+        # An interrupted change is made good here.
+        copy_file = av.VAULT / SHARED
+        if (av.VAULT / STORE).exists() and (not copy_file.exists() or copy_file.read_text(encoding="utf-8") != shared(data)):
+            av.atomic(copy_file, shared(data))
     saved = set()
     if any(e.get("chat") for e in data["entries"]) and (conn := av.reading()):
         with contextlib.closing(conn):
@@ -163,8 +169,8 @@ def read_export(data, source, name):
         text = text.strip() if isinstance(text, str) else ""
         if not text:
             return
-        if len(text) > LIMIT or av.SECRET.search(text):
-            unread.append(L("Only in the original file, too long or it looks like it holds a password: ", "只留在原文件里，内容太长或好像有密码：") + av.masked(text)[:100])
+        if len(text) > LIMIT or without_numbers(text) != text:
+            unread.append(L("Only in the original file, too long or it looks like it holds a password or a document number: ", "只留在原文件里，内容太长，或好像有密码、证件号：") + without_numbers(text)[:100])
             return
         found.append(entry("", text, source=(source + part)[:100], day=day, basis=basis, chat=chat, refs=[f"{name}#{ref}"]))
 
@@ -215,12 +221,35 @@ def chat_id(e):
     return av.digest("chatgpt\0" + e["chat"])[:24] if e.get("chat") else ""
 
 
+LABELLED = r"(?:护照|身份证|驾照|驾驶证|社安|社会安全|银行卡|信用卡|卡号|账号|passport|driver'?s? licen[cs]e|social security|SSN|SEVIS|account number|card number)"
+NUMBERS = [re.compile(p, re.I) for p in [
+    r"(?<!\d)\d{6}(?:19|20)\d\d(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dX](?![\dA-Z])",  # Chinese ID card
+    r"(?<![\d-])\d{3}-\d{2}-\d{4}(?![\d-])",  # Social Security number
+    r"(?<![A-Z\d])(?:IOE\d{10}|N\d{10})(?!\d)",  # case and student record numbers
+    LABELLED + r"[^\n\dA-Z]{0,12}(?:(?:number|no\.?|is|号码?|是|为)[^\n\dA-Z]{0,4}){0,3}(?!(?:19|20)\d\d[-/. ]?(?:0?[1-9]|1[0-2])(?!\d{3}))[A-Z]{0,3}\d(?:[ -]?\d){5,}",
+    r"(?:密码|口令|password|passcode|passwd|\bPIN\b)\s*(?:(?:[:：=]|是|为)\s*[「“\"'`]?[!-~]{4,}|is\s+[「“\"'`]?(?=[!-~]*[\d!@#$%^&*])[!-~]{4,})"]]
+CARD = re.compile(r"(?<![\d.])\d(?:[ -]?\d){12,18}(?![\d.])")
+
+
+def is_card(number):
+    """Card numbers end in a check digit; most other long numbers do not fit it."""
+    digits = [int(x) for x in re.sub(r"\D", "", number)][::-1]
+    return any(digits) and (sum(digits[::2]) + sum(sum(divmod(2 * x, 10)) for x in digits[1::2])) % 10 == 0
+
+
+def without_numbers(text):
+    """The text with passwords and the numbers of documents and cards covered. The user wants none of them kept here."""
+    for p in NUMBERS:
+        text = p.sub("***", text)
+    return CARD.sub(lambda m: "***" if is_card(m.group()) else m.group(), av.masked(text))
+
+
 def field(asked, name, limit=LIMIT):
     value = asked.get(name, "")
     if not isinstance(value, str) or len(value) > limit:
         raise ValueError(L("Not saved: the text is too long or has the wrong format.", "没有保存：内容太长或格式不对。"))
-    if av.SECRET.search(value):
-        raise ValueError(L("Not saved: this looks like it contains a password or key. Remove it and try again.", "没有保存：内容里好像有密码或密钥，请删掉再试。"))
+    if without_numbers(value) != value:
+        raise ValueError(L("Not saved: this looks like it contains a password, a key, or the number of a document or card. Remove it and try again.", "没有保存：内容里好像有密码、密钥、证件号或卡号，请删掉再试。"))
     return value.strip()
 
 
