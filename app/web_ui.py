@@ -257,7 +257,11 @@ def matters():
         if not home and (citing := [m for m in result if n["path"].name in m["page"]["raw"]]):
             home = max(citing, key=lambda m: difflib.SequenceMatcher(None, topic, m["name"].casefold(), autojunk=False).ratio())
         (home["notes"] if home else rest.setdefault(n["topic"], [])).append(n)
-    return result + [{"name": name, "page": None, "notes": ns} for name, ns in rest.items()]
+    result += [{"name": name, "page": None, "notes": ns} for name, ns in rest.items()]
+    served = {str(x["path"]) for kind in av.outside(topics, notes) for x in kind}
+    for m in result:
+        m["private"] = not any(str(x["path"]) in served for x in ([m["page"]] if m["page"] else m["notes"]))
+    return result
 
 
 def day(note):
@@ -433,7 +437,7 @@ def matter_item(m, own=None):
     named = [n["category"] for n in notes if n["category"] != av.unsorted()]
     return {"name": m["name"], "category": named[0] if named else av.unsorted(), "summary": page["summary"] if page and page["summary"] else av.note_gist(notes[0]["body"]) or notes[0]["title"] if notes else "",
             "time": max([*([page["updated"]] if page else []), *(n["saved"] for n in notes)], default=""), "keywords": keywords(m), "notes": len(notes), "open": [o for o in still_open(m) if av.masked(o["text"]).strip() not in settled],
-            "related": page["related"] if page else [], "starred": m["name"] in own["stars"], "thoughts": sum(t["matter"] == m["name"] for t in own["thoughts"])}
+            "related": page["related"] if page else [], "starred": m["name"] in own["stars"], "private": m["private"], "thoughts": sum(t["matter"] == m["name"] for t in own["thoughts"])}
 
 
 def knowledge():

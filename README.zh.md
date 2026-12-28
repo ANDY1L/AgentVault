@@ -144,6 +144,12 @@ python3 app/agentvault.py resume '旅行计划'
 
 聊完后说“总结这次对话，存进 agentvault”，就会存成一份新总结，其他 agent 都能读到。主题页仍由 Codex 或 Claude Code 更新：对它们说“更新知识库”。程序增加了新功能而 Gemini 没有出现时，只断开再连接没有用：在 agentvault 页面点 ⋯ → Delete，再按上面的步骤重新添加（不影响知识库）。不想用了，在同一个页面移除即可。程序第一行写的是 Homebrew Python 3.13 的位置，换电脑后如果不同，需要修改。
 
+### 不让 Gemini 和 Muse 读某个主题
+
+对 Codex 或 Claude Code 说“这个主题不给外部 AI 读”，或运行 `python3 app/agentvault.py keep-private --topic '主题名'`。之后 Gemini 的目录和搜索里不再有这个主题页和它的总结，也读不到；下面说的副本文件夹里也会去掉。知识库里的内容不会删除，你照样能看到全部。加 `--undo` 可以撤销。
+
+它管不到其他主题里顺带提到的内容，也管不到以后用别的主题名存入的总结。Codex 和 Claude Code 仍能读整个知识库。应用以前已经读过的内容收不回来。
+
 ## 给 Muse 等只能读文件夹的应用
 
 Muse 打开文件时没有只读选项，所以不要让它直接用 AgentVault 文件夹。在 `config/config.json` 里加一行 `"shared_copy_folder": "/Users/你的用户名/Documents/知识库副本"`，每次采集时就会把对话总结、主题页和长期规则复制到那里。

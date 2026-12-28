@@ -3,7 +3,8 @@
 
 It serves only conversation summaries, shared topic pages and the user's active
 rules, and can add a new summary. Existing files are never changed or deleted;
-raw chats, transcripts, drafts, manual notes and configuration are never served,
+raw chats, transcripts, drafts, manual notes, configuration and topics the user
+keeps private (see keep-private in agentvault.py) are never served,
 and no network connection is made.
 """
 import importlib.util
@@ -50,8 +51,9 @@ def tools():
 
 def documents():
     """Everything that may be served; read_document can only return one of these."""
-    docs = [{"id": L("topics/", "主题页/") + t["path"].name, "title": t["name"], "names": [t["name"], *t["aliases"]], "about": t["summary"] + " " + t["when"], "line": t["summary"], "time": t["updated"], "raw": t["raw"]} for t in av.load_topics()]
-    for n in av.load_notes():
+    topics, notes = av.outside(av.load_topics(), av.load_notes())
+    docs = [{"id": L("topics/", "主题页/") + t["path"].name, "title": t["name"], "names": [t["name"], *t["aliases"]], "about": t["summary"] + " " + t["when"], "line": t["summary"], "time": t["updated"], "raw": t["raw"]} for t in topics]
+    for n in notes:
         f = n["fields"]
         docs.append({"id": L("summaries/", "总结/") + n["path"].name, "title": L(f"{n['topic']}: {n['title']}", f"{n['topic']}：{n['title']}"), "names": [n["topic"]], "about": " ".join([n["category"], n["title"], f.get("关键词", "")]), "line": " · ".join(x for x in [n["category"], f.get("状态", ""), f.get("来源", "")] if x), "time": L("conversation: ", "对话日期：") + n["date"]["label"], "raw": n["raw"]})
     return docs
@@ -103,7 +105,7 @@ def read_document(id, offset=0):
 
 
 def summary_format():
-    return av.note_prompt() + L("\nThere is no need to output a code block for the user to copy this time. Pass the complete summary to save_summary, then tell the user which topic it was saved under.\n", "\n这次不用输出代码块给用户复制：写好后直接把完整总结交给 save_summary，再告诉用户存在哪个主题下。\n")
+    return av.note_prompt(av.outside(av.load_topics(), av.load_notes())[1]) + L("\nThere is no need to output a code block for the user to copy this time. Pass the complete summary to save_summary, then tell the user which topic it was saved under.\n", "\n这次不用输出代码块给用户复制：写好后直接把完整总结交给 save_summary，再告诉用户存在哪个主题下。\n")
 
 
 def save_summary(markdown):

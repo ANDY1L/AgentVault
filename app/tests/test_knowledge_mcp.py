@@ -78,6 +78,47 @@ class KnowledgeServer(unittest.TestCase):
             self.assertTrue(self.call("save_summary", markdown=bad)[1])
         self.assertIn("save_summary", self.call("summary_format")[0])
 
+    def test_private_topics_are_not_served_or_copied(self):
+        for name, text in {"对话总结/借书一.md": "---\n主题: 借书资格\n标题: 按别名归入\n类别: 证件\n---\n\n不能外传甲",
+                           "对话总结/借书二.md": "---\n主题: 办证旧名\n标题: 合并进来的\n---\n\n不能外传乙",
+                           "对话总结/散步.md": "---\n主题: 散步\n标题: 路线\n---\n\n顺路去图书馆"}.items():
+            (self.vault / name).write_text(text)
+        mcp.av.write_json(self.vault / "对话总结" / mcp.av.N("groups"), {"合并": {"办证旧名": "图书证办理"}})
+        copy = Path(self.tmp.name).resolve().parent / (self.vault.name + "-copy")
+        self.addCleanup(mcp.av.shutil.rmtree, copy, True)
+        config = self.vault / "config/config.json"
+        mcp.av.write_json(config, {"language": "zh", "shared_copy_folder": str(copy)})
+        everything = lambda: "\n".join([self.call("list_topics")[0], self.call("summary_format")[0], *(self.call("search_knowledge", query=q)[0] for q in ["图书证办理", "表格交了", "不能外传甲", "不能外传乙"])])
+        copied = lambda: "\n".join(p.name + p.read_text() for p in copy.glob("*.md"))
+        self.assertEqual(mcp.av.share_copies(), [])
+        originals = {p: p.read_bytes() for folder in ["对话总结", "knowledge"] for p in (self.vault / folder).rglob("*") if p.is_file() and not p.is_symlink()}
+        for text in [everything(), copied()]:
+            for secret in ["按别名归入", "合并进来的", "表格交了"]:
+                self.assertIn(secret, text)
+
+        self.assertIn("没有删除", mcp.av.keep_private("图书证办理")["message"])
+        for text in [self.call("list_topics")[0], self.call("summary_format")[0], copied()]:
+            for secret in ["按别名归入", "合并进来的", "表格交了", "图书证", "借书", "办证旧名", "证件", "不能外传"]:
+                self.assertNotIn(secret, text)
+            self.assertIn("散步", text)
+        for word in ["表格交了", "不能外传甲", "不能外传乙", "借书资格"]:
+            self.assertIn("没有找到", self.call("search_knowledge", query=word)[0])
+        for id in ["主题页/图书证.md", "总结/借书一.md", "总结/借书二.md"]:
+            self.assertTrue(self.call("read_document", id=id)[1])
+        # The user, Codex and Claude Code still have everything, and no file was touched.
+        self.assertIn("不能外传乙", mcp.av.recall_notes("图书证办理")[0])
+        self.assertEqual(originals, {p: p.read_bytes() for p in originals})
+        # Hiding one topic by name does not hide a page that only lists that name as an alias.
+        mcp.av.keep_private("图书证办理", undo=True)
+        mcp.av.keep_private("借书资格")
+        self.assertIn("主题页/图书证.md", self.call("list_topics")[0])
+        self.assertTrue(self.call("read_document", id="总结/借书一.md")[1])
+        with self.assertRaises(ValueError):
+            mcp.av.keep_private("没有这个")
+        # A mistake in the setting must not open everything.
+        mcp.av.write_json(config, {"language": "zh", "private_topics": "图书证办理"})
+        self.assertTrue(self.call("list_topics")[1])
+
     def test_bad_requests_get_errors_not_crashes(self):
         self.assertTrue(self.call("search_knowledge")[1])
         self.assertTrue(self.call("save_summary", markdown="没有格式")[1])
