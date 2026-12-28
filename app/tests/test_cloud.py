@@ -1,12 +1,16 @@
 """Noticing ChatGPT chats that exist only in the cloud. All chats here are made up."""
 import contextlib
 import sqlite3
+import sys
 import time
 import unittest
 from unittest import mock
 
 import test_import
 from test_import import av, chat
+
+sys.path.insert(0, str(test_import.APP))
+import web_ui
 
 
 class Cloud(unittest.TestCase):
@@ -45,6 +49,9 @@ class Cloud(unittest.TestCase):
         self.assertNotIn("Deleted chat", status)
         self.assertIn("2 ChatGPT catalogue entries need checking", home)
         self.assertIn("## Errors this time\n\nNone.", status)
+        self.addCleanup(setattr, web_ui.av, "VAULT", web_ui.av.VAULT)
+        web_ui.av.VAULT = self.vault
+        self.assertIn("2 ChatGPT catalogue entries need checking", web_ui.overview()["cloud"])
 
     def test_a_new_cloud_chat_is_noticed_when_nothing_else_changed(self):
         self.listing(("one", "First", time.time(), "chatgpt", 0))

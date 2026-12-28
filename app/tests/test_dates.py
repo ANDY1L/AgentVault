@@ -11,6 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import agentvault as av
+import knowledge_mcp as mcp
 import web_ui as ui
 
 GIST = "想买一辆能开着去露营的车，又怕油耗太高养不起。"
@@ -117,6 +118,25 @@ class Dates(unittest.TestCase):
         for name, date, saved in [("旧", "2026-03-05", "2026-12-27 10:00"), ("新", "2026-12-01", "2026-12-02 10:00")]:
             (self.vault / f"对话总结/{name}.md").write_text(self.text(date, title=name).replace("状态:", f"存入时间: {saved}\n状态:"))
         self.assertEqual([n["title"] for n in av.load_notes()], ["新", "旧"])
+
+    def test_an_unchecked_date_says_so_and_never_ends_after_saving(self):
+        d = av.note_date({"对话日期": "2026-11-01 至 2027-02-01", "来源": "ChatGPT"}, "2026-12-24 10:00")
+        self.assertEqual((d["day"], d["end"]), ("2026-11-01", "2026-12-24"))
+        self.assertIn("未核对", d["label"])
+        self.assertIn("未核对", av.save_note(self.text("2026-01-02"))["message"])
+
+    def test_the_page_is_in_order_and_quotes_need_a_day(self):
+        for name, date, saved in [("后来", "2026-06-01", "2026-06-20 10:00"), ("起初", "2026-03-05", "2026-12-20 10:00"), ("不知", "未知", "2026-12-21 10:00")]:
+            text = self.text(date, title=name).replace("状态:", f"存入时间: {saved}\n状态:")
+            (self.vault / f"对话总结/{name}.md").write_text(text + f"\n\n## 最能代表我当时想法的原话\n\n1. 「{name}我还是想开车去露营」\n")
+        page = ui.export("买车")["text"]
+        self.assertLess(page.index("· 起初"), page.index("· 后来"))
+        self.assertLess(page.index("· 后来"), page.index("· 不知"))
+        self.assertEqual({q["text"][:2] for q in ui.quotes()["quotes"]}, {"后来", "起初"})
+        self.addCleanup(setattr, mcp.av, "VAULT", mcp.av.VAULT)
+        mcp.av.VAULT = self.vault
+        [time] = [d["time"] for d in mcp.documents() if d["title"].endswith("后来")]
+        self.assertIn("2026-06-01", time)
 
     def test_the_prompt_asks_for_the_real_days(self):
         self.assertIn("写这份总结的今天不算", av.note_prompt())

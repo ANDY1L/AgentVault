@@ -92,6 +92,11 @@ class AboutMe(unittest.TestCase):
         self.ask(do="undo", id=second)
         self.assertIn("小城", self.copy())
         self.ask(404, do="undo", id=second)
+        third = self.ask(do="add", text="喜欢下雨", chapter="fun")["undo"]
+        path = self.vault / me.STORE
+        path.write_text(path.read_text().replace("喜欢下雨", "喜欢晴天"))  # changed elsewhere in the meantime
+        self.ask(404, do="undo", id=third)
+        self.assertIn("喜欢晴天", self.entries())
 
     def test_bad_requests_and_a_damaged_file_change_nothing(self):
         self.ask(401, key="wrong")
@@ -104,7 +109,7 @@ class AboutMe(unittest.TestCase):
             self.ask(400, **bad)
         self.ask(404, do="confirm", id="none")
         self.assertEqual(path.read_bytes(), before)
-        for broken in ["{坏了", "[]", '{"entries": [{"id": "a"}]}']:
+        for broken in ["{坏了", "[]", '{"entries": [{"id": "a"}]}', '{"refused": [1]}']:
             path.write_text(broken)
             self.ask(400)
             self.ask(400, do="add", text="新的", chapter="home")

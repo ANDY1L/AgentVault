@@ -212,7 +212,7 @@ flowchart TD
 
 ## 12. 测试
 
-共 52 项测试，用 Python 自带的 `unittest` 和临时目录运行，不读取真实聊天。覆盖采集与恢复、并发更新、原话核对、清理保护、MCP 的访问范围，网页界面的访问控制，以及两种语言。
+测试用 Python 自带的 `unittest` 和临时目录运行，每个 pull request 都由 GitHub 在 macOS 上自动跑一遍，不读取真实聊天。覆盖采集与恢复、并发更新、原话核对、清理保护、MCP 的访问范围，网页界面的访问控制，以及两种语言。
 
 ```sh
 python3 -m unittest discover -s app/tests
