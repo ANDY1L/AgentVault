@@ -5,15 +5,24 @@ STORE holds everything. What an AI concluded waits there until the user agrees.
 SHARED is a copy, for AIs to read, of what is confirmed and not marked "this
 computer only". Neither is a topic page, so other apps are never served them.
 
-An agent can add things for the user to check, one per line in the format of
-prompt(), but cannot confirm them:
+An agent can add things for the user to check, but cannot confirm them:
 
     python3 app/about_me.py suggest --source "Codex" --file found.md
+        one per line in the format of prompt(), or the JSON file of Amphora,
+        which holds ChatGPT's saved memories without their chapters
+    python3 app/about_me.py unsorted
+        what still has no chapter, one per line: ID, tab, text
+    python3 app/about_me.py sort --file chapters.txt
+        gives them one, one per line: ID, space, chapter
+    python3 app/about_me.py check
+        looks up the quotes in the imported chats and changes nothing
 """
 import argparse
+import contextlib
 import copy
 import datetime as dt
 import importlib.util
+import json
 import os
 from pathlib import Path
 import re
@@ -60,7 +69,7 @@ def load():
         saved = av.read_json(av.VAULT / STORE, {})
         entries = saved.get("entries", [])
         for e in entries:
-            if not (all(isinstance(e[k], str) for k in ["id", "chapter", "text", "source", "day", "quote", "basis"]) and e["chapter"] in KEYS and all(isinstance(e[k], bool) for k in ["confirmed", "local"]) and all(isinstance(o["day"], str) and isinstance(o["text"], str) for o in e["old"])):
+            if not (all(isinstance(e[k], str) for k in ["id", "chapter", "text", "source", "day", "quote", "basis"]) and (e["chapter"] in KEYS or not e["chapter"] and not e["confirmed"]) and isinstance(e.get("chat", ""), str) and all(isinstance(e[k], bool) for k in ["confirmed", "local"]) and all(isinstance(o["day"], str) and isinstance(o["text"], str) for o in e["old"])):
                 raise ValueError
         refused = saved.get("refused", [])
         if not all(isinstance(x, str) for x in refused):
@@ -88,7 +97,12 @@ def store(data):
 
 def page():
     data = load()
-    return {"entries": data["entries"], "chapters": [{"id": k, "name": L(en, zh), "local": local, "question": L(q_en, q_zh)} for k, en, zh, local, q_en, q_zh in CHAPTERS],
+    saved = set()
+    if any(e.get("chat") for e in data["entries"]) and (conn := av.reading()):
+        with contextlib.closing(conn):
+            saved = {r[0] for r in conn.execute("SELECT id FROM sessions")}
+    entries = [{**e, "chat": chat_id(e) if chat_id(e) in saved else ""} for e in data["entries"]]  # only chats that can be opened
+    return {"entries": entries, "chapters": [{"id": k, "name": L(en, zh), "local": local, "question": L(q_en, q_zh)} for k, en, zh, local, q_en, q_zh in CHAPTERS],
             "shared": shared(data), "prompt": prompt(), "agent_prompt": agent_prompt()}
 
 
@@ -102,7 +116,7 @@ def today():
 
 
 def entry(chapter, text, **more):
-    return {"id": secrets.token_hex(8), "chapter": chapter, "text": text, "source": "", "day": "", "quote": "", "basis": "said", "confirmed": False, "local": chapter in PRIVATE, "old": [], **more}
+    return {"id": secrets.token_hex(8), "chapter": chapter, "text": text, "source": "", "day": "", "quote": "", "basis": "said", "confirmed": False, "local": chapter in PRIVATE or not chapter, "old": [], **more}
 
 
 FIELD = re.compile(r"\s*[|｜]\s*(?=(?:依据|日期|原话|basis|date|quote)\s*[：:])", re.I)
@@ -136,6 +150,50 @@ def read_lines(text, source):
     return found, unread
 
 
+def read_amphora(data, source):
+    """Entries in the JSON file of Amphora, a browser extension that saves ChatGPT's memory, and what was left out.
+
+    ChatGPT does not sort its memories, so they come without a chapter. They are its wording, not the user's.
+    """
+    if data.get("platform") != "chatgpt" or not isinstance(data.get("saved") or [], list) or not isinstance(data.get("summary") or {}, dict):
+        raise ValueError(L("Only Amphora's JSON file of a ChatGPT memory can be read.", "只能读 Amphora 从 ChatGPT 导出的 JSON 文件。"))
+    found, unread = [], [p[:200] for p in data.get("problems") or [] if isinstance(p, str)]
+
+    def take(text, where, day="", chat=""):
+        text = text.strip() if isinstance(text, str) else ""
+        if not text or len(text) > LIMIT or av.SECRET.search(text):
+            unread.append(L("Left out: empty, too long, or it looks like it holds a password: ", "没有放进来，内容是空的、太长，或好像有密码：") + av.masked(text)[:100])
+            return
+        cid = re.search(r"/c/([\w-]+)$", chat) if isinstance(chat, str) else None
+        day = day if isinstance(day, str) and re.fullmatch(r"\d{4}-\d\d-\d\d", day) else ""
+        found.append(entry("", text, source=where[:100], day=day, basis="inferred", chat=cid.group(1) if cid else ""))
+
+    for m in data.get("saved") or []:
+        m = m if isinstance(m, dict) else {}
+        take(m.get("content"), source, m.get("date"), m.get("chat"))
+    for s in (data.get("summary") or {}).get("sections") or []:
+        s = s if isinstance(s, dict) else {}
+        where = source + L(", memory summary: ", " · 记忆总结：") + str(s.get("title") or "")
+        for line in str(s.get("text") or "").splitlines():
+            if line := re.sub(r"^\s*(?:[-*•]\s+|#+\s+)?", "", line).strip():
+                take(line, where)
+    return found, unread
+
+
+def amphora(text):
+    """The data of a JSON file, or None for an answer written in lines."""
+    if text.lstrip("\ufeff \r\n\t").startswith("{"):
+        with contextlib.suppress(ValueError):
+            data = json.loads(text.lstrip("\ufeff"))
+            return data if isinstance(data, dict) else None
+        raise ValueError(L("This file is incomplete. Export it again.", "这个文件不完整，请重新导出。"))
+
+
+def chat_id(e):
+    """The ID under which the vault keeps the ChatGPT chat an entry came from."""
+    return av.digest("chatgpt\0" + e["chat"])[:24] if e.get("chat") else ""
+
+
 def field(asked, name, limit=LIMIT):
     value = asked.get(name, "")
     if not isinstance(value, str) or len(value) > limit:
@@ -150,7 +208,11 @@ def change(asked):
     global last
     if not isinstance(asked, dict):
         raise ValueError(L("The request has the wrong format.", "请求格式不对。"))
-    action, id, text, chapter = asked.get("do"), field(asked, "id", 100), field(asked, "text", av.SUMMARY_LIMIT if asked.get("do") == "import" else LIMIT), field(asked, "chapter", 100)
+    action, raw = asked.get("do"), asked.get("text")
+    # Its memories are checked one by one, so that a password in one does not keep out the others.
+    exported = amphora(raw) if action == "import" and isinstance(raw, str) and len(raw) <= av.SUMMARY_LIMIT else None
+    text = "" if exported else field(asked, "text", av.SUMMARY_LIMIT if action in ("import", "sort") else LIMIT)
+    id, chapter = field(asked, "id", 100), field(asked, "chapter", 100)
     source, local, result = field(asked, "source", 100), asked.get("local"), {}
     if local is not None and not isinstance(local, bool):
         raise ValueError(L("The request has the wrong format.", "请求格式不对。"))
@@ -180,6 +242,8 @@ def change(asked):
                 e.update(text=text, source="user", day=today(), quote="", basis="said")
             e.update(chapter=chapter, confirmed=True, **({} if local is None else {"local": local}))
         elif action == "confirm":
+            if not e["chapter"]:
+                raise ValueError(L("Choose a chapter.", "请选择章节。"))
             e["confirmed"] = True
         elif action == "local" and local is not None:
             e["local"] = local
@@ -188,7 +252,7 @@ def change(asked):
             if not e["confirmed"]:
                 data["refused"].append(same(e["text"]))  # so that the next import does not ask again
         elif action == "import":
-            found, unread = read_lines(text, source)
+            found, unread = read_amphora(exported, source) if exported else read_lines(text, source)
             if not found:
                 raise ValueError(L("Nothing could be read. Paste the whole answer to the prompt.", "没有读到内容。请粘贴 AI 按提示词写的整段回答。"))
             known = {*data["refused"], *(same(x["text"]) for x in data["entries"]), *(same(o["text"]) for x in data["entries"] for o in x["old"])}
@@ -199,6 +263,17 @@ def change(asked):
                     fresh.append(x)
             data["entries"] += fresh
             result = {"added": len(fresh), "known": len(found) - len(fresh), "unread": unread}
+        elif action == "sort":
+            names, waiting = {n.casefold(): c[0] for c in CHAPTERS for n in c[:3]}, {e["id"]: e for e in data["entries"] if not e["chapter"]}
+            result = {"sorted": 0, "unread": []}
+            for line in filter(str.strip, text.splitlines()):
+                key, _, name = line.strip().partition(" ")
+                found = names.get(name.strip().casefold())
+                if not found or key not in waiting:
+                    result["unread"].append(line.strip()[:200])
+                    continue
+                waiting.pop(key).update(chapter=found, local=found in PRIVATE)
+                result["sorted"] += 1
         else:
             raise ValueError(L("The request has the wrong format.", "请求格式不对。"))
         if data != before:
@@ -206,6 +281,19 @@ def change(asked):
             last = (secrets.token_hex(8), before, copy.deepcopy(data))
             result["undo"] = last[0]
     return result
+
+
+def check():
+    """Every quote with the user's own messages that hold it, compared as the rules are: [(entry, [(day, chat)])]."""
+    quoted = [(e, av.squeeze(e["quote"]), []) for e in load()["entries"] if e["quote"]]
+    conn = av.reading()
+    with contextlib.closing(conn) if conn else contextlib.nullcontext():
+        for body, stamp, sid in conn.execute("SELECT body,timestamp,session_id FROM messages WHERE role='user' ORDER BY timestamp") if conn else []:
+            said = av.squeeze(av.typed(body))
+            for _, quote, places in quoted:
+                if quote and quote in said:
+                    places.append((av.local(stamp)[:10] if stamp else "", sid))
+    return [(e, places) for e, _, places in quoted]
 
 
 def prompt():
@@ -255,12 +343,28 @@ Check quotes against the original chat, word for word.
 
 def main():
     parser = argparse.ArgumentParser(description=L("add things about the user for them to check on the web page", "把关于用户的内容放进网页，等用户确认"))
-    parser.add_argument("command", choices=["suggest"])
-    parser.add_argument("--source", required=True, help=L("where it comes from, such as the name of your tool", "来源，例如你的工具名"))
-    parser.add_argument("--file", required=True)
+    parser.add_argument("command", choices=["suggest", "unsorted", "sort", "check"])
+    parser.add_argument("--source", help=L("where it comes from, such as the name of your tool", "来源，例如你的工具名"))
+    parser.add_argument("--file")
     args = parser.parse_args()
+    if args.command in ("suggest", "sort") and not args.file or args.command == "suggest" and not args.source:
+        parser.error(L("suggest needs --source and --file; sort needs --file", "suggest 需要 --source 和 --file，sort 需要 --file"))
     os.umask(0o077)
     try:
+        if args.command == "unsorted":
+            for e in load()["entries"]:
+                if not e["chapter"]:
+                    print(e["id"], " ".join(e["text"].split()), sep="\t")
+            return 0
+        if args.command == "check":
+            for e, places in check():
+                where = ", ".join(f"{day or '?'} {sid}" for day, sid in places[:3]) or L("not found in the user's messages", "在用户说过的话里没找到")
+                print(e["id"], e["quote"], where, sep="\t")
+            return 0
+        if args.command == "sort":
+            r = change({"do": "sort", "text": Path(args.file).expanduser().read_text(encoding="utf-8")})
+            print(L(f"{r['sorted']} given a chapter.", f"已给 {r['sorted']} 条分好章节。"), *(L("Not read: ", "没读懂：") + x for x in r["unread"]), sep="\n")
+            return 0
         r = change({"do": "import", "text": Path(args.file).expanduser().read_text(encoding="utf-8"), "source": args.source})
     except (OSError, ValueError) as e:
         print(e, file=sys.stderr)

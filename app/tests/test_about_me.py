@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
+import zipfile
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -123,6 +124,58 @@ class AboutMe(unittest.TestCase):
         spec.loader.exec_module(mcp)
         mcp.av.VAULT = self.vault
         self.assertNotIn("知道", json.dumps(mcp.documents(), ensure_ascii=False, default=str))
+
+    def test_chatgpt_memories_from_amphora(self):
+        chat = "11111111-2222-4333-8444-555555555555"
+        saved = [{"id": "1", "content": "User photographs on film.", "date": "2026-03-04", "status": "warm", "chat": "https://chatgpt.com/c/" + chat},
+                 {"id": "2", "content": "User has a passport until 2030.", "date": "", "status": "cold", "chat": ""},
+                 {"id": "3", "content": "Key " + SECRET, "date": "2026-03-04", "chat": ""}]
+        file = {"platform": "chatgpt", "exportedAt": "2026-12-28T00:00:00Z", "exportedBy": "Amphora", "saved": saved, "problems": [],
+                "summary": {"generatedAt": "2026-12-01", "sections": [{"title": "Overview", "text": "Studies statistics.\n\n- Likes tea."}]}}
+        r = self.ask(do="import", text=json.dumps(file), source="ChatGPT 账号一")
+        self.assertEqual((r["added"], len(r["unread"])), (4, 1))
+        self.assertNotIn(SECRET, json.dumps(r) + (self.vault / me.STORE).read_text())
+        found = self.entries()
+        film = found["User photographs on film."]
+        self.assertEqual((film["chapter"], film["source"], film["day"], film["basis"], film["local"], film["chat"]), ("", "ChatGPT 账号一", "2026-03-04", "inferred", True, ""))
+        self.assertEqual(found["Likes tea."]["source"], "ChatGPT 账号一 · 记忆总结：Overview")
+        self.ask(400, do="confirm", id=film["id"])
+        # The second account keeps its own name; what both remember is asked once.
+        r = self.ask(do="import", text=json.dumps({**file, "summary": None, "saved": [saved[0], {**saved[1], "content": "User moved."}]}), source="ChatGPT 账号二")
+        self.assertEqual((r["added"], r["known"]), (1, 1))
+        self.assertEqual(self.entries()["User moved."]["source"], "ChatGPT 账号二")
+        r = self.ask(do="sort", text=f"{film['id']} 兴趣与审美\n{found['User has a passport until 2030.']['id']} papers\nnone fun\n{found['Likes tea.']['id']} 没有这一章")
+        self.assertEqual((r["sorted"], len(r["unread"])), (2, 2))
+        found = self.entries()
+        self.assertEqual([(found[t]["chapter"], found[t]["local"]) for t in ["User photographs on film.", "User has a passport until 2030."]], [("fun", False), ("papers", True)])
+        self.ask(do="confirm", id=film["id"])
+        self.ask(do="edit", id=found["Likes tea."]["id"], text="Likes tea.", chapter="fun", local=False)
+        self.assertIn("Likes tea.", self.copy())
+        for bad in [{"platform": "claude", "memories": []}, {"platform": "chatgpt", "saved": "x"}, {}]:
+            self.ask(400, do="import", text=json.dumps(bad), source="x")
+        self.ask(400, do="import", text=json.dumps(file)[:-9], source="x")
+
+    def test_quotes_are_looked_up_in_the_imported_chats_of_both_accounts(self):
+        ids = ["11111111-2222-4333-8444-555555555555", "99999999-2222-4333-8444-555555555555"]
+        for n, cid in enumerate(ids, 1):
+            words = "我觉得清晨的街道最好拍，你说呢" if n == 1 else "周末想去看海"
+            chat = {"id": cid, "conversation_id": cid, "title": f"t{n}", "create_time": 1772600000 + n, "update_time": 1772600100 + n, "current_node": "b", "mapping": {
+                "a": {"id": "a", "parent": None, "message": None},
+                "b": {"id": "b", "parent": "a", "message": {"id": "b", "author": {"role": "user"}, "create_time": 1772600050, "content": {"content_type": "text", "parts": [words]}}}}}
+            with zipfile.ZipFile(self.vault / f"export-{n}.zip", "w") as z:
+                z.writestr("conversations.json", json.dumps([chat]))
+                z.writestr("user.json", json.dumps({"id": f"user-{n}"}))
+        r = ui.av.import_chats([self.vault / "export-1.zip", self.vault / "export-2.zip"])
+        self.assertEqual((r["new"], r["searchable"], r["problems"]), (2, 2, []))
+        labels = {row["account_label"] for row in ui.av.read_json(self.vault / "raw/catalogue.json").values() if row["kind"] == "conversation"}
+        self.assertEqual(labels, {"account-" + ui.av.digest(f"user-{n}")[:10] for n in (1, 2)})
+        self.ask(do="import", text=ANSWER.replace("原话：无", "原话：从没说过的一句话"), source="ChatGPT 账号一")
+        found = {e["quote"]: places for e, places in me.check()}
+        sid = ui.av.digest("chatgpt\0" + ids[0])[:24]
+        self.assertEqual(found, {"清晨的街道最好拍": [("2026-03-04", sid)], "从没说过的一句话": []})
+        file = {"platform": "chatgpt", "saved": [{"content": "User photographs on film.", "date": "2026-03-04", "chat": "https://chatgpt.com/c/" + ids[0]}]}
+        self.ask(do="import", text=json.dumps(file), source="ChatGPT 账号一")
+        self.assertEqual(self.entries()["User photographs on film."]["chat"], sid)
 
 
 if __name__ == "__main__":
