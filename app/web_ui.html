@@ -185,6 +185,24 @@ h1{font-size:36px}h2{font-size:26px;margin-top:48px}.head{margin-top:48px}.intro
 .month{display:grid;grid-template-columns:150px minmax(0,1fr);gap:20px;margin-top:34px}
 .month>h2{margin:0;font-size:24px;position:sticky;top:70px;align-self:start}
 .when{float:right;color:var(--soft);font-size:14px;margin-left:16px;font-variant-numeric:tabular-nums}
+.year{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.tile{display:flex;flex-direction:column;gap:6px;background:var(--panel);border-radius:18px;padding:18px 20px;color:inherit}
+a.tile{transition:background .2s}a.tile:hover{background:var(--tint);text-decoration:none}
+.tile.none{background:none;border:1px dashed var(--line);color:var(--soft)}
+.tile b{font-size:19px}
+.tile svg{width:100%;height:28px;fill:var(--blue)}.tile svg .zero{fill:var(--line)}
+.tile .line{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .line i{color:var(--soft);margin-left:6px}
+.crumbs .push{flex:1}.btn.off{opacity:.4}a.btn:hover{text-decoration:none}
+#tm{max-width:min(360px,100%)}
+.row label input{flex:none;min-width:0;margin-left:8px}
+.card h4{margin:16px 0 0;font-size:14px;color:var(--soft)}
+.calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;max-width:620px;text-align:center}
+.calendar>*{border-radius:10px;padding:6px 0;line-height:1.3}
+.calendar>a{display:flex;flex-direction:column;background:var(--panel);color:inherit}.calendar>a:hover{background:var(--tint);text-decoration:none}
+.calendar i{font-size:12px;color:var(--link)}
+.month .item{padding-block:10px}
+.words-of{white-space:pre-wrap;overflow-wrap:anywhere}
 .graph{background:var(--panel);border-radius:18px;overflow:hidden;margin-top:20px}
 .graph svg{display:block;width:100%}
 .graph line{stroke:var(--line)}
@@ -553,10 +571,88 @@ function thoughtsPage(){
   const draw = () => { const q = $("#f").value.trim(); $("#out").innerHTML = thoughts.filter(t => has([t.text, t.question, t.matter].join(" "), q)).map(t => thoughtCard(t)).join("") || `<p class="soft">${T("No match.", "没有符合的。")}</p>`; };
   $("#f").oninput = draw; draw();
 }
-function timeline(){
-  const undated = talks.filter(t => !t.day), all = [...talks.filter(t => t.day).map(t => ({day: t.day, href: "#/doc/" + E(t.id), title: t.title, line: [t.matter, T("Conversation", "对话"), (t.end !== t.day || t.basis === "written") && t.when], text: t.gist})), ...thoughts.map(t => ({day: t.at.slice(0, 10), href: t.matter ? "#/m/" + E(t.matter) : "#/thoughts", title: t.text.length > 80 ? t.text.slice(0, 80) + "…" : t.text, line: [t.matter, T("Thought", "想法")], text: ""}))].sort((a, b) => a.day < b.day ? 1 : a.day > b.day ? -1 : 0);
-  const months = new Map(); for (const x of all) { const k = x.day.slice(0, 7); months.has(k) ? months.get(k).push(x) : months.set(k, [x]); }
-  view.innerHTML = `<h1>${T("Timeline", "时间线")}</h1><p class="soft">${T("When each conversation took place and each thought was written. A conversation of several days is listed on its first.", "每次对话发生和每条想法写下的日子。聊了几天的，排在开始那天。")}</p>` + (undated.length ? `<details class="card"><summary>${T(undated.length + " conversations without a reliable date", undated.length + " 次对话还没有可靠的日期")}</summary><p class="soft">${T("Their original chats are not on this computer yet. They take their place in the timeline by themselves once the chat is synced or imported from ChatGPT's data export. If the chat cannot be fetched (Gemini or Claude on the web, for example), write the date in the summary's \"Conversation date\" line and add \"(confirmed)\".", "本机还没有它们的原聊天。等云端同步存到，或用「4 Import ChatGPT chats」导入官方数据后，会自动排进时间线。原聊天取不到时（例如 Gemini、Claude 网页版），请在总结文件的“对话日期”里写上日期，后面加“（已确认）”。")}</p><div class="list">${undated.map(t => `<a class="item" href="#/doc/${E(t.id)}"><b>${esc(t.title)}</b><span class="soft">${dots(t.matter, t.when, T("saved ", "存入 ") + t.saved)}</span></a>`).join("")}</div></details>` : "") + [...months].map(([k, xs]) => `<section class="month"><h2>${ZH ? `${k.slice(0, 4)} 年 ${+k.slice(5)} 月` : new Date(k + "-15").toLocaleDateString("en", {month: "long", year: "numeric"})}</h2><div class="list">${xs.map(x => `<a class="item" href="${x.href}"><span class="when">${esc(x.day.slice(5))}</span><b>${esc(x.title)}</b><span class="soft">${dots(...x.line)}</span>${x.text ? `<p>${esc(x.text)}</p>` : ""}</a>`).join("")}</div></section>`).join("");
+/* The timeline, from far to near: every month, then the days of one month, then what was said on one day. */
+let timeMatter = "";
+const monthName = (m, long) => new Date(m + "-15T12:00").toLocaleDateString(ZH ? "zh-CN" : "en", {month: long ? "long" : "short", ...(long && {year: "numeric"})});
+const dayName = d => new Date(d + "T12:00").toLocaleDateString(ZH ? "zh-CN" : "en", {weekday: "short", month: "long", day: "numeric"});
+const timeLink = x => "#/time" + (x ? "/" + x : "");
+/* Everything that happened on a known day. A summary and the chat it was made from count once on the day they share.
+   Another source of records later only has to add entries here, each with a day, a kind, a title and a link. */
+function timeItems(chats){
+  const matterOf = new Map(talks.filter(t => t.chat).map(t => [t.chat, t.matter])), merged = new Set(), out = [];
+  const onDay = new Map(chats.map(c => [c.day + " " + c.id, c]));
+  for (const t of talks) if (t.day) {
+    const c = t.chat && onDay.get(t.day + " " + t.chat);
+    if (c) merged.add(c);
+    out.push({day: t.day, kind: "talk", at: c ? c.time : "", title: t.title, matter: t.matter, gist: t.gist, when: (t.end !== t.day || t.basis === "written") && t.when, id: t.id, chat: c ? c.id : t.chat, seq: c ? c.seq : "", href: "#/doc/" + E(t.id)});
+  }
+  for (const c of chats) if (!merged.has(c)) out.push({day: c.day, kind: "chat", at: c.time, title: c.title, matter: matterOf.get(c.id) || "", tool: c.tool, n: c.n, chat: c.id, seq: c.seq, href: `#/chat/${E(c.id)}/${c.seq}`});
+  for (const t of thoughts) out.push({day: t.at.slice(0, 10), kind: "thought", at: t.at.slice(11, 16), title: t.text, matter: t.matter, question: t.question, href: t.matter ? "#/m/" + E(t.matter) : "#/thoughts"});
+  return out.filter(x => !timeMatter || x.matter === timeMatter).sort((a, b) => (a.day + a.at).localeCompare(b.day + b.at));
+}
+const group = (items, key) => { const out = new Map(); for (const x of items) { const k = key(x); out.has(k) ? out.get(k).push(x) : out.set(k, [x]); } return out; };
+const counted = items => { const n = items.filter(x => x.kind !== "thought").length, m = items.length - n; return [n && T(n === 1 ? "1 conversation" : n + " conversations", n + " 次对话"), m && T(m === 1 ? "1 thought" : m + " thoughts", m + " 条想法")].filter(Boolean).join(T(", ", "，")); };
+const short = (text, n) => text.length > n ? text.slice(0, n) + "…" : text;
+function monthTile(m, items){
+  if (!items) return `<div class="tile none"><b>${monthName(m)}</b></div>`;
+  const days = new Date(+m.slice(0, 4), +m.slice(5), 0).getDate(), per = group(items, x => +x.day.slice(8)), most = Math.max(...[...per.values()].map(x => x.length));
+  const bars = Array.from({length: days}, (_, i) => { const n = (per.get(i + 1) || []).length, h = n ? 3 + Math.round(25 * n / most) : 1; return `<rect x="${i * 4}" y="${28 - h}" width="3" height="${h}"${n ? "" : ' class="zero"'}/>`; }).join("");
+  // Concrete things, not a summary of the month: the matters that came up most, or the latest titles.
+  const top = [...group(items.filter(x => x.matter), x => x.matter)].sort((a, b) => b[1].length - a[1].length).slice(0, 4).map(([k, xs]) => `${esc(k)}<i>${xs.length}</i>`);
+  const lines = top.length ? top : [...new Set(items.map(x => x.title))].slice(-4).reverse().map(x => esc(short(x, 40)));
+  return `<a class="tile" href="${timeLink(m)}"><b>${monthName(m)}</b><span class="soft">${counted(items)}</span><svg viewBox="0 0 124 28" preserveAspectRatio="none" aria-hidden="true">${bars}</svg>${lines.map(x => `<span class="line">${x}</span>`).join("")}</a>`;
+}
+// The snapshot's title already says what it is.
+const from = x => x.tool === "desktop-snapshot" ? "" : tool(x.tool);
+function calendar(m, days){
+  // Weeks start on Monday.
+  const blank = (new Date(m + "-01T12:00").getDay() + 6) % 7, count = new Date(+m.slice(0, 4), +m.slice(5), 0).getDate();
+  const week = Array.from({length: 7}, (_, i) => `<span class="soft">${new Date(2024, 0, 1 + i, 12).toLocaleDateString(ZH ? "zh-CN" : "en", {weekday: "short"})}</span>`).join("");
+  return `<div class="calendar">${week}${"<span></span>".repeat(blank)}${Array.from({length: count}, (_, i) => { const d = `${m}-${String(i + 1).padStart(2, "0")}`, xs = days.get(d); return xs ? `<a href="${timeLink(d)}" aria-label="${dayName(d)}, ${counted(xs)}"><b>${i + 1}</b><i>${xs.length}</i></a>` : `<span class="soft">${i + 1}</span>`; }).join("")}</div>`;
+}
+function timeRow(x){
+  const line = x.kind === "talk" ? dots(x.matter, x.when) : x.kind === "chat" ? dots(x.matter, from(x), T(x.n === 1 ? "1 message" : x.n + " messages", x.n + " 条消息")) : dots(x.matter, T("Thought", "想法"));
+  return `<a class="item" href="${x.href}"><span class="when">${esc(x.at)}</span><b>${esc(short(x.title, 90))}</b><span class="soft">${line}</span></a>`;
+}
+function timeDetail(x, more){
+  const said = (more.chats[x.chat] || []).map(m => `<a class="said" href="#/chat/${E(x.chat)}/${m.seq}"><span class="soft">${esc(m.time)}</span> ${esc(m.text)}</a>`);
+  if (x.kind === "thought") return `<article class="card"><time>${esc(x.at)}</time>${x.question ? `<p class="soft">${esc(x.question)}</p>` : ""}<p class="words-of">${esc(x.title)}</p><div class="soft">${dots(x.matter, T("Thought", "想法"))} · <a href="${x.href}">${T("Open", "打开")}</a></div></article>`;
+  const quotes = x.kind === "talk" ? more.quotes[x.id] || [] : [];
+  return `<article class="card"><time>${esc(x.at)}</time><h3><a href="${x.href}">${esc(x.title)}</a></h3><div class="soft">${dots(x.matter, x.kind === "talk" ? T("Summary", "总结") : from(x), x.when)}${x.chat ? ` · <a href="#/chat/${E(x.chat)}${x.seq ? "/" + x.seq : ""}">${T("Original chat", "聊天原文")}</a>` : ""}</div>
+  ${x.gist ? `<p>${esc(x.gist)}</p>` : ""}${quotes.length ? `<details><summary>${T("Quotes kept in the summary", "总结里记下的原话")}</summary><div class="md">${md(quotes.map(q => "- " + q.replace(/\n\s*/g, " ")).join("\n"))}</div></details>` : ""}
+  ${said.length ? `<h4>${T("What you said", "你当时说的")}</h4>${said.slice(0, 3).join("")}${said.length > 3 ? `<details><summary>${T(`${said.length - 3} more`, `还有 ${said.length - 3} 条`)}</summary>${said.slice(3).join("")}</details>` : ""}` : ""}</article>`;
+}
+async function timeline(at, mine){
+  const {chats} = await api("timeline");
+  const level = /^\d{4}-\d\d-\d\d$/.test(at) ? "day" : /^\d{4}-\d\d$/.test(at) ? "month" : at === "undated" ? "undated" : "all";
+  const items = timeItems(chats), days = group(items, x => x.day), dayKeys = [...days.keys()], months = group(items, x => x.day.slice(0, 7)), monthKeys = [...months.keys()];
+  const more = level === "day" && days.has(at) ? await api("day", {d: at}) : {chats: {}, quotes: {}};
+  if (mine !== turn) return;
+  const undated = talks.filter(t => !t.day && (!timeMatter || t.matter === timeMatter)), matters = [...new Set([...talks, ...thoughts].map(t => t.matter).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const crumbs = [[timeLink(), T("All time", "全部时间")], ...(level === "month" || level === "day" ? [[timeLink(at.slice(0, 7)), monthName(at.slice(0, 7), true)]] : []), ...(level === "day" ? [[timeLink(at), dayName(at)]] : []), ...(level === "undated" ? [[timeLink("undated"), T("No date", "没有日期")]] : [])];
+  // Earlier and later go to the nearest month or day that has something in it.
+  const keys = level === "day" ? dayKeys : level === "month" ? monthKeys : [], before = keys.filter(k => k < at).at(-1), after = keys.find(k => k > at);
+  const step = (k, label) => k ? `<a class="btn small" href="${timeLink(k)}">${label}</a>` : keys.length ? `<span class="btn small off">${label}</span>` : "";
+  let body = "";
+  if (level === "all") {
+    const first = dayKeys[0], last = dayKeys.at(-1), years = [];
+    if (first) for (let y = +last.slice(0, 4); y >= +first.slice(0, 4); y--) years.push(y);
+    body = years.map(y => `<section><h2>${y}</h2><div class="year">${Array.from({length: 12}, (_, i) => `${y}-${String(i + 1).padStart(2, "0")}`).filter(m => m >= first.slice(0, 7) && m <= last.slice(0, 7)).map(m => monthTile(m, months.get(m))).join("")}</div></section>`).join("") + (undated.length ? `<p><a href="${timeLink("undated")}">${T(undated.length + " conversations without a reliable date", undated.length + " 次对话还没有可靠的日期")} ›</a></p>` : "");
+  } else if (level === "month") {
+    body = (months.has(at) ? calendar(at, days) : "") + [...group(months.get(at) || [], x => x.day)].map(([d, xs]) => `<section class="month"><h2><a href="${timeLink(d)}">${dayName(d)}</a></h2><div class="list">${xs.map(timeRow).join("")}</div></section>`).join("");
+  } else if (level === "day") {
+    body = (days.get(at) || []).map(x => timeDetail(x, more)).join("");
+  } else {
+    body = `<p class="soft">${T("Their original chats are not on this computer yet. They take their place in the timeline by themselves once the chat is synced or imported from ChatGPT's or Claude's data export. If the chat cannot be fetched (Gemini on the web, for example), write the date in the summary's \"Conversation date\" line and add \"(confirmed)\".", "本机还没有它们的原聊天。等云端同步存到，或用「4 Import ChatGPT chats」导入官方数据后，会自动排进时间线。原聊天取不到时（例如 Gemini 网页版），请在总结文件的“对话日期”里写上日期，后面加“（已确认）”。")}</p><div class="list">${undated.map(t => `<a class="item" href="#/doc/${E(t.id)}"><b>${esc(t.title)}</b><span class="soft">${dots(t.matter, t.when, T("saved ", "存入 ") + t.saved)}</span></a>`).join("")}</div>`;
+  }
+  view.innerHTML = `<h1>${T("Timeline", "时间线")}</h1>
+  <p class="soft">${level === "all" ? T("Each tile is a month, and each bar in it a day. Open a month, then a day, to read what you said.", "一格是一个月，里面一根柱子是一天。先点月份，再点某一天，看当时说了什么。") : level === "month" ? T("The number under a date is how much there is that day. Open a day to read what you said.", "日期下面的数字是那天的记录数。点日期看当时说了什么。") : level === "day" ? T("Conversations that began this day, chats you wrote in, and your thoughts.", "这天开始的对话、你发过言的聊天和写下的想法。") : ""}</p>
+  <div class="row crumbs">${crumbs.map(([to, name], i) => i === crumbs.length - 1 ? `<b>${esc(name)}</b>` : `<a href="${to}">${esc(name)}</a><span class="soft">›</span>`).join("")}<span class="push"></span>${step(before, T("‹ Earlier", "‹ 更早"))}${step(after, T("Later ›", "更晚 ›"))}</div>
+  <div class="row"><select id="tm" aria-label="${T("Filter by matter", "按事情筛选")}"><option value="">${T("Every matter", "所有事情")}</option>${matters.map(m => `<option value="${esc(m)}"${m === timeMatter ? " selected" : ""}>${esc(m)}</option>`).join("")}</select><label class="soft">${T("Go to date", "跳到日期")} <input type="date" id="td" value="${level === "day" ? esc(at) : ""}" min="${dayKeys[0] || ""}" max="${dayKeys.at(-1) || ""}"></label></div>
+  ${body || `<p class="soft">${T("Nothing here", "这里没有记录")}${timeMatter ? T(" for this matter", "（按当前筛选的事情）") : ""}.</p>`}`;
+  $("#tm").onchange = e => { timeMatter = e.target.value; redraw(); };
+  // A day with nothing on it opens its month instead.
+  $("#td").onchange = e => { const d = e.target.value; if (d) location.hash = timeLink(days.has(d) ? d : d.slice(0, 7)); };
 }
 async function connections(mine){
   let memory = {entries: [], chapters: []}, problem = "";
@@ -946,7 +1042,7 @@ async function route(){
     else if (page === "all") everything();
     else if (page === "ideas") a ? ideaPage(a) : ideasPage();
     else if (page === "open") openPage();
-    else if (page === "time") timeline();
+    else if (page === "time") await timeline(a, mine);
     else if (page === "map") await connections(mine);
     else if (page === "thoughts") thoughtsPage();
     else if (page === "me") await mePage(a, mine);

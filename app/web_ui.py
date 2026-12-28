@@ -257,6 +257,59 @@ def matters():
     return result
 
 
+SAID = 300  # characters of one message shown on a day of the timeline
+QUOTES = 6  # of each summary, on a day of the timeline
+
+
+def said(conn, where="", args=()):
+    """What the user typed themselves, with the local day. Hidden copies, sub-agents and replaced versions are left out."""
+    for r in conn.execute("SELECT s.*,m.seq,m.body,m.timestamp FROM messages m JOIN sessions s ON s.id=m.session_id WHERE ifnull(s.hidden,'')='' AND m.role='user' AND m.timestamp!='' AND ifnull(m.kind,'')!=?" + where + " ORDER BY m.session_id,m.seq", (av.ASIDE, *args)):
+        when = av.local(r["timestamp"])
+        if re.match(r"\d{4}-\d\d-\d\d ", when) and (text := av.typed(r["body"])):
+            yield r, when[:10], when[11:16], text
+
+
+def timeline():
+    """For each day, the chats the user said something in. A conversation without a summary shows up here too."""
+    def work(conn):
+        found, titles = {}, {}
+        for r, on, at, _ in said(conn):
+            x = found.get((on, r["id"]))
+            if x:
+                x["n"] += 1
+                continue
+            if r["id"] not in titles:
+                titles[r["id"]] = av.readable_title(conn, r)
+            found[on, r["id"]] = {"day": on, "id": r["id"], "title": titles[r["id"]], "tool": r["tool"], "seq": r["seq"], "time": at, "n": 1}
+        return {"chats": sorted(found.values(), key=lambda x: (x["day"], x["time"]))}
+    return with_index(work, {"chats": []})
+
+
+def timeline_day(d=""):
+    """One day in detail: the user's own words in each chat, and the quotes in the summaries of conversations that began then."""
+    try:
+        date = dt.date.fromisoformat(d)
+    except ValueError:
+        raise ValueError(L("This is not a date.", "这不是一个日期。")) from None
+
+    def work(conn):
+        chats = {}
+        # Stored times are in UTC, so the neighbouring days are read too and then compared in local time.
+        span = (str(date - dt.timedelta(days=1)), str(date + dt.timedelta(days=2)))
+        for r, on, at, text in said(conn, " AND m.timestamp>=? AND m.timestamp<?", span):
+            if on == d:
+                text = " ".join(av.masked(text).split())  # masked before cutting, as in message()
+                chats.setdefault(r["id"], []).append({"seq": r["seq"], "time": at, "text": text[:SAID] + ("…" if len(text) > SAID else "")})
+        return chats
+    notes = {}
+    for n in av.load_notes():
+        if n["date"]["day"] == d:
+            found = points(parts(n["body"], others=True).get("quotes", ""))
+            if found:
+                notes[note_item(n)["id"]] = found[:QUOTES]
+    return {"chats": with_index(work, {}), "quotes": notes}
+
+
 def day(note):
     """The day a conversation began, or no day at all: the day of saving would be a wrong answer."""
     return note["date"]["day"] or L("date unknown", "日期未知")
@@ -435,7 +488,7 @@ def matter_item(m, own=None):
 
 def knowledge():
     own, all = mine(), matters()
-    talks = [{"day": n["date"]["day"], "end": n["date"]["end"], "when": n["date"]["label"], "basis": n["date"]["basis"], "saved": n["saved"], "matter": m["name"], "id": note_item(n)["id"], "title": n["title"], "gist": av.note_gist(n["body"])} for m in all for n in m["notes"]]
+    talks = [{"day": n["date"]["day"], "end": n["date"]["end"], "when": n["date"]["label"], "basis": n["date"]["basis"], "saved": n["saved"], "matter": m["name"], "id": note_item(n)["id"], "title": n["title"], "gist": av.note_gist(n["body"]), "chat": n["date"]["chat"]} for m in all for n in m["notes"]]
     return {"matters": sorted((matter_item(m, own) for m in all), key=lambda m: m["time"], reverse=True), "talks": talks, "thoughts": own["thoughts"], "settled": own["settled"]}
 
 
@@ -545,7 +598,7 @@ def bundle(topic):
     return {"text": text, "skipped": skipped}
 
 
-GET = {"about": profile.page, "about-original": profile.original, "links": memory.page, "overview": overview, "knowledge": knowledge, "matter": matter, "keyword": keyword, "quotes": quotes, "ideas": ideas, "ideas-prompt": ideas_prompt, "export": export, "doc": document, "chats": chats, "chat": chat, "message": whole_message, "search-docs": search_docs, "search-chats": search_chats, "prompt": lambda: {"text": av.note_prompt()}, "bundle": bundle}
+GET = {"about": profile.page, "about-original": profile.original, "links": memory.page, "overview": overview, "knowledge": knowledge, "timeline": timeline, "day": timeline_day, "matter": matter, "keyword": keyword, "quotes": quotes, "ideas": ideas, "ideas-prompt": ideas_prompt, "export": export, "doc": document, "chats": chats, "chat": chat, "message": whole_message, "search-docs": search_docs, "search-chats": search_chats, "prompt": lambda: {"text": av.note_prompt()}, "bundle": bundle}
 
 
 class Handler(BaseHTTPRequestHandler):
