@@ -50,7 +50,7 @@ class WebPage(unittest.TestCase):
             with e:
                 return e.code, e.read().decode()
 
-    def get(self, name, **args):
+    def get(self, name, /, **args):
         code, text = self.ask(f"/api/{name}?" + urlencode(args))
         return code, json.loads(text)
 
@@ -75,6 +75,123 @@ class WebPage(unittest.TestCase):
         self.assertNotIn(SECRET, note["body"])
         self.assertEqual(self.get("search-docs", q="折叠款")[1]["results"][0]["id"], "总结/买自行车.md")
         self.assertEqual(self.get("doc", wrong="x")[0], 400)
+
+    def test_a_keyword_leads_to_the_thinking_the_points_and_what_is_open(self):
+        for name, text in {
+            "对话总结/车一.md": "---\n主题: 买车\n标题: 先看新车\n对话日期: 2026-08-03（不确定）\n关键词: 特斯拉, 贷款\n---\n\n## 一句话：这次我在想什么\n\n想买特斯拉。\n\n## 我是怎么一步步想过来的\n\n### 1. 先算钱\n\n特斯拉要多少钱？" + SECRET + "\n\n### 2. 再看保险\n\n保险太贵。\n\n## 当时还没想明白的\n\n- 特斯拉值不值\n\n## 还没做完的事\n\n无",
+            "对话总结/车二.md": "---\n主题: 看二手\n标题: 二手\n---\n\n## 随便一节\n\n特斯拉折旧快。",
+            "knowledge/topics/买车.md": "---\n主题: 买车\n别名: 购车\n一句话: 还没定\n更新时间: 2026-12-24 10:00\n---\n\n## 现状\n\n没买。\n\n## 未解决的问题\n\n- 特斯拉还是丰田\n  - 看保险\n- 贷多少\n\n## 下一步\n\n- 无\n\n## 来源\n\n- `对话总结/车二.md` 特斯拉",
+        }.items():
+            (self.vault / name).write_text(text)
+        everything = {m["name"]: m for m in self.get("knowledge")[1]["matters"]}
+        self.assertEqual(set(everything), {"买车", "图书证办理", "买自行车"})
+        self.assertEqual([o["text"] for o in everything["买车"]["open"]], ["特斯拉还是丰田\n  - 看保险", "贷多少"])
+        found = self.get("keyword", q="特斯拉")[1]["matters"]
+        self.assertEqual([m["name"] for m in found], ["买车"])
+        said = found[0]["said"]
+        self.assertEqual([(said[k]["count"]) for k in ["thinking", "key", "open"]], [1, 2, 2])
+        self.assertEqual((said["thinking"]["shown"][0]["stage"], said["thinking"]["shown"][0]["day"]), ("先算钱", "2026-08-03"))
+        code, page = self.get("matter", name="买车")
+        self.assertEqual([[s["title"] for s in t["stages"]] for t in page["talks"]], [["先算钱", "再看保险"], ["随便一节"]])
+        self.assertEqual((code, page["now"], page["talks"][0]["undone"]), (200, "没买。", ""))
+        self.assertNotIn(SECRET, json.dumps([found, page]))
+        self.assertEqual(self.get("matter", name="没有")[0], 404)
+        self.assertEqual(self.get("keyword", q=" ")[1]["matters"], [])
+
+    def test_what_the_user_writes_is_kept_apart_and_can_be_undone(self):
+        (self.vault / "knowledge/topics/图书证.md").write_text("---\n主题: 图书证办理\n更新时间: 2026-12-24 10:00\n---\n\n## 现状\n\n交了。\n\n## 未解决的问题\n\n- 要带照片吗\n- 多久能办好\n")
+        before = {p: p.read_bytes() for p in self.vault.rglob("*.md")}
+
+        def send(code=200, **asked):
+            got, text = self.ask("/api/mine", json.dumps(asked).encode())
+            self.assertEqual(got, code, text)
+            return json.loads(text)
+        open_now = lambda: [o["text"] for m in self.get("knowledge")[1]["matters"] if m["name"] == "图书证办理" for o in m["open"]]
+        id = send(do="add", matter="图书证办理", question="要带照片吗", text="带一张蓝底的")["id"]
+        send(do="edit", id=id, matter="图书证办理", text="带两张蓝底的")
+        self.assertEqual([t["text"] for t in self.get("matter", name="图书证办理")[1]["mine"]], ["带两张蓝底的"])
+        self.assertEqual(len(self.get("keyword", q="蓝底")[1]["thoughts"]), 1)
+        for name, args in [("bundle", {"topic": "图书证办理"}), ("export", {"name": "图书证办理"})]:
+            self.assertIn("带两张蓝底的", self.get(name, **args)[1]["text"])
+        self.assertIn("带两张蓝底的", (self.vault / ui.MINE).with_suffix(".md").read_text())
+        send(do="remove", id=id)
+        self.assertEqual(self.get("knowledge")[1]["thoughts"], [])
+        send(do="restore", id=id)
+        self.assertEqual(self.get("knowledge")[1]["thoughts"][0]["question"], "要带照片吗")
+        send(do="settle", matter="图书证办理", text="要带照片吗")
+        self.assertEqual(open_now(), ["多久能办好"])
+        send(do="reopen", matter="图书证办理", text="要带照片吗")
+        self.assertEqual(len(open_now()), 2)
+        send(do="star", matter="图书证办理")
+        self.assertTrue(next(m for m in self.get("knowledge")[1]["matters"] if m["name"] == "图书证办理")["starred"])
+        for bad in [{"do": "add", "text": " "}, {"do": "add", "text": SECRET}, {"do": "add", "text": 5}, {"do": "wipe"}, {"do": "add", "text": "长" * 20001}]:
+            send(400, **bad)
+        send(404, do="remove", id="没有")
+        self.assertEqual(self.ask("/api/mine", b"[]")[0], 400)
+        self.assertEqual(self.ask("/api/mine", b"{}", X_Vault_Key="wrong")[0], 401)
+        for p, data in before.items():
+            self.assertEqual(p.read_bytes(), data)
+        (self.vault / ui.MINE).write_text("{坏了")
+        send(400, do="add", text="新的")
+        self.assertEqual((self.vault / ui.MINE).read_text(), "{坏了")
+
+    def test_a_topic_can_be_chosen_thought_about_and_finished(self):
+        def send(code=200, **asked):
+            got, text = self.ask("/api/mine", json.dumps(asked).encode())
+            self.assertEqual(got, code, text)
+        self.assertEqual(self.get("ideas")[1]["topics"], [])
+        path = self.vault / ui.IDEAS
+        path.parent.mkdir(parents=True, exist_ok=True)
+        good = {"topics": [{"id": "slow", "title": "为什么想慢一点？" + SECRET, "matter": "买自行车", "questions": ["慢给谁看？"], "quotes": [{"text": "每天骑车", "day": "2026-10-02"}]}, {"id": "far", "title": "想骑多远？", "questions": []}]}
+        path.write_text(json.dumps(good))
+        before = path.read_bytes()
+        code, page = self.get("ideas")
+        self.assertEqual((code, page["topics"][1]["minutes"], page["picked"]), (200, 15, None))
+        self.assertNotIn(SECRET, json.dumps(page))
+        send(do="pick", topic="slow")
+        self.assertEqual(self.get("ideas")[1]["picked"]["id"], "slow")
+        send(do="add", topic="slow", matter="买自行车", question="慢给谁看？", text="给自己看")
+        self.assertEqual(self.get("knowledge")[1]["thoughts"][0]["topic"], "slow")
+        send(do="finish", topic="far")
+        self.assertEqual(self.get("ideas")[1]["picked"]["id"], "slow")
+        send(do="finish", topic="slow")
+        page = self.get("ideas")[1]
+        self.assertEqual((page["picked"], [x["id"] for x in page["finished"]]), (None, ["slow", "far"]))
+        self.assertIn("想骑多远？", (self.vault / ui.MINE).with_suffix(".md").read_text())
+        send(do="unfinish", topic="slow")
+        self.assertEqual([x["id"] for x in self.get("ideas")[1]["finished"]], ["far"])
+        send(404, do="pick", topic="没有")
+        send(400, do="pick")
+        self.assertEqual(path.read_bytes(), before)
+        self.assertIn(str(path), self.get("ideas-prompt")[1]["text"])
+        for bad in ["{坏了", "[]", '{"topics": [{"id": "a"}]}', json.dumps({"topics": good["topics"] * 2})]:
+            path.write_text(bad)
+            self.assertEqual(self.get("ideas")[0], 400, bad)
+            self.assertEqual(self.get("knowledge")[0], 200)
+        send(do="add", topic="slow", text="选题文件坏了也能记")
+
+    def test_own_words_come_back(self):
+        (self.vault / "对话总结/话.md").write_text("---\n主题: 买自行车\n标题: 话\n对话日期: 2026-10-02\n---\n\n## 最能代表我当时想法的原话\n\n1. 「我其实只是想每天骑车上班」\n2. 「好」\n")
+        self.assertEqual([(q["text"], q["day"]) for q in self.get("quotes")[1]["quotes"]], [("我其实只是想每天骑车上班", "2026-10-02")])
+
+    def test_old_words_come_with_what_was_going_on(self):
+        note = "---\n主题: 买自行车\n标题: 话\n对话日期: 2026-10-02\n存入时间: %s\n---\n\n## 一句话：这次我在想什么\n\n想换个上班的办法。\n\n## 我是怎么一步步想过来的\n\n### 1. 先算路程\n\n「%s」\n\n## 最能代表我当时想法的原话\n\n1. 「%s」\n"
+        for name, saved, said in [("旧", "2026-10-02 10:00", "我其实只是想每天骑车上班"), ("新", "2026-12-01 10:00", "下雨天我还是想骑车去")]:
+            (self.vault / f"对话总结/{name}.md").write_text(note % (saved, said, said))
+        all = self.get("quotes")[1]["quotes"]
+        self.assertEqual({q["text"] for q in all}, {"我其实只是想每天骑车上班", "下雨天我还是想骑车去"})
+        self.assertIn("想换个上班的办法。", all[0]["background"])
+        self.assertIn("先算路程", all[0]["background"])
+        path = self.vault / ui.WORDS
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"updated": "2026-11-01 00:00", "quotes": [{"text": "每天骑车", "day": "2026-10-02", "matter": "没有这件事", "background": "当时刚搬家。" + SECRET}]}))
+        got = self.get("quotes")[1]["quotes"]
+        self.assertEqual([(q["text"], q["matter"]) for q in got], [("每天骑车", ""), ("下雨天我还是想骑车去", "买自行车")])
+        self.assertIn("当时刚搬家。", got[0]["background"])
+        self.assertNotIn(SECRET, json.dumps(got))
+        path.write_text("{坏了")
+        self.assertEqual(len(self.get("quotes")[1]["quotes"]), 2)
+        self.assertEqual(path.read_text(), "{坏了")
 
     def test_reads_every_message_in_pages(self):
         _, page = self.get("chat", id="s")

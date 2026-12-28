@@ -4,11 +4,13 @@
 It listens on this computer only (127.0.0.1) and every data request needs a
 private key that is new each time it starts, so other users and websites cannot
 read the vault.
-It can add a new summary and change the display language; it never changes or
-deletes chats, summaries, topic pages or rules.
+It can add a new summary, change the display language, and keep what the user
+writes on the page (thoughts, favourites, settled questions) in files of its
+own. It never changes or deletes chats, summaries, topic pages or rules.
 """
 import argparse
 import datetime as dt
+import difflib
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
@@ -18,6 +20,7 @@ from pathlib import Path
 import re
 import secrets
 import sys
+import threading
 from urllib.parse import parse_qs, urlsplit
 import webbrowser
 
@@ -184,12 +187,359 @@ def search_chats(q, tools=""):
     return with_index(work, {"results": [], "more": False})
 
 
+# What the knowledge page shows, and the headings it comes from (summaries and topic pages, Chinese and English).
+PARTS = {
+    "gist": ["一句话", "一句话总结", "In one line"],
+    "now": ["现状", "Current state"],
+    "background": ["当时的情况", "背景和目标", "The situation at the time"],
+    "steps": ["我是怎么一步步想过来的", "我的思考过程", "How my thinking developed"],
+    "turns": ["想法转变的关键时刻", "Key moments when my thinking changed"],
+    "changes": ["想法的变化", "Changes of mind"],
+    "decisions": ["决定和原因", "已经决定的事", "Decisions and reasons"],
+    "ended": ["最后停在哪里", "Where it ended"],
+    "cares": ["我反复在意的事", "What I kept coming back to"],
+    "facts": ["已确认的事实", "Confirmed facts"],
+    "cards": ["事实卡片", "Fact cards"],
+    "open": ["未解决的问题", "Open questions"],
+    "next": ["下一步", "Next steps"],
+    "unsure": ["当时还没想明白的", "还没想清楚的问题", "What I had not worked out yet"],
+    "undone": ["还没做完的事", "Not done yet"],
+    "quotes": ["最能代表我当时想法的原话", "值得保留的我的原话", "My words that best show my thinking"],
+}
+THINKING, KEY, OPEN = ["background", "steps", "turns", "changes"], ["gist", "now", "ended", "decisions", "cares", "facts", "cards", "quotes"], ["open", "next", "unsure", "undone"]
+NOTHING = re.compile(r"\W*(无|暂无|没有|none|nothing)\W*", re.I)
+ASIDE = re.compile(r"来源|已过期|继续阅读|留给我自己补充|sources|expired|outdated|left for me", re.I)
+MENTIONS = 5  # passages of each kind shown for one matter
+
+
+def parts(body, others=False):
+    """The sections of a document that the knowledge page knows, by the names in PARTS; others adds the rest under their own headings."""
+    found = {}
+    for m in re.finditer(r"^##[ \t]+([^\n]+)\n(.*?)(?=^##[ \t]|\Z)", body, re.M | re.S):
+        title, text = m.group(1).strip().casefold(), m.group(2).strip()
+        part = next((k for k, names in PARTS.items() for x in names if re.match(re.escape(x.casefold()) + r"(?!\w)", title)), None)
+        part = part or others and m.group(1).strip()
+        if part and text and not NOTHING.fullmatch(text):
+            found[part] = (found[part] + "\n\n" if part in found else "") + text
+    return found
+
+
+def stages(text):
+    """[(heading, text)] of a section divided by ### headings; text before the first has no heading."""
+    pieces = re.split(r"^###[ \t]+(.+)$", text, flags=re.M)
+    result = [("", pieces[0].strip())] + [(re.sub(r"^(\d+[.、)）]|[一二三四五六七八九十]+、)\s*", "", h.strip()), t.strip()) for h, t in zip(pieces[1::2], pieces[2::2])]
+    return [x for x in result if any(x)]
+
+
+def points(text):
+    """Separate items of a section: its list entries with what is indented under them, otherwise its paragraphs."""
+    if re.search(r"^([-*+]|\d+[.)])\s+\S", text, re.M):
+        found = re.findall(r"^(?:[-*+]|\d+[.)])\s+(.+(?:\n[ \t]+\S.*)*)", text, re.M)
+    else:
+        found = [x for x in re.split(r"\n\s*\n", text) if not x.startswith(("#", "```", "|"))]
+    return [x.strip() for x in found if x.strip() and not NOTHING.fullmatch(x)]
+
+
+def matters():
+    """One entry per matter: its topic page, if any, with its own summaries. Every summary belongs to one matter.
+
+    A page often cites summaries about something else, so a citation only decides when no page has the summary's topic as a name.
+    """
+    notes, topics, rest = av.load_notes(), av.load_topics(), {}
+    result = [{"name": t["name"], "page": t, "notes": []} for t in topics]
+    for n in notes:
+        topic = n["topic"].casefold()
+        home = next((m for m in result if topic == m["name"].casefold()), None) or next((m for m in result if topic in [x.casefold() for x in m["page"]["aliases"]]), None)
+        if not home and (citing := [m for m in result if n["path"].name in m["page"]["raw"]]):
+            home = max(citing, key=lambda m: difflib.SequenceMatcher(None, topic, m["name"].casefold(), autojunk=False).ratio())
+        (home["notes"] if home else rest.setdefault(n["topic"], [])).append(n)
+    return result + [{"name": name, "page": None, "notes": ns} for name, ns in rest.items()]
+
+
+def day(note):
+    m = re.search(r"\d{4}-\d\d-\d\d", note["fields"].get("对话日期", ""))
+    return m.group() if m else note["saved"][:10]
+
+
+def keywords(m):
+    words = [*(m["page"]["aliases"] if m["page"] else []), *(w for n in m["notes"] for w in av.split_names(n["fields"].get("关键词", "")))]
+    unique = {w.casefold(): w for w in reversed(words)}
+    unique.pop(m["name"].casefold(), None)
+    return list(reversed(unique.values()))
+
+
+MINE = "knowledge/manual/my-thoughts.json"  # what the user writes on the page; the .md next to it is a copy that agents can read
+THOUGHT_LIMIT = 20000
+UNDO_DAYS = 30
+WORDS = "knowledge/manual/old-words.json"  # the user's own words worth meeting again, each with the situation it was said in, written by an AI
+IDEAS = "knowledge/manual/thinking-topics.json"  # topics worth thinking about, drawn from the records by an AI; what the user does with them is kept in MINE
+writing = threading.Lock()
+
+
+def mine():
+    # A damaged file raises ValueError here, so it is reported and never written over.
+    try:
+        saved = av.read_json(av.VAULT / MINE, {})
+    except ValueError:
+        saved = None
+    if not isinstance(saved, dict):
+        raise ValueError(L(f"The file with your thoughts is damaged, so nothing was changed: {MINE}", f"存放想法的文件损坏了，没有改动它：{MINE}"))
+    return {"thoughts": [], "removed": [], "stars": [], "settled": [], "picked": None, "finished": [], **saved}
+
+
+def ideas():
+    """Topics to choose from when there is time to think, with the one chosen now and those thought through."""
+    try:
+        saved = av.read_json(av.VAULT / IDEAS, {})
+        text = lambda x, names: all(isinstance(x.get(n, ""), str) for n in names)
+        topics = saved.get("topics", [])
+        for t in topics:
+            if not (t["id"] and t["title"] and text(t, ["id", "title", "group", "why", "matter"]) and isinstance(t.get("minutes", 15), int) and all(isinstance(q, str) for q in t["questions"]) and all(q["text"] and text(q, ["text", "day", "chat", "doc"]) for q in t.get("quotes", []))):
+                raise ValueError
+        if len({t["id"] for t in topics}) < len(topics):
+            raise ValueError
+    except (ValueError, TypeError, KeyError, AttributeError):
+        raise ValueError(L(f"The file with the topics is damaged. Ask an AI to repair it: {IDEAS}", f"存放选题的文件损坏了，请让 AI 修好它：{IDEAS}")) from None
+    own = mine()
+    blank = {"group": "", "why": "", "matter": "", "minutes": 15, "quotes": []}
+    return {"topics": [{**blank, **t} for t in topics], "updated": saved.get("updated", ""), "picked": own["picked"], "finished": own["finished"]}
+
+
+def ideas_prompt():
+    """What to tell an AI that can read this folder, so the topics keep up with the records."""
+    path, start = av.VAULT / IDEAS, av.VAULT / "START-HERE.md"
+    shape = '{"updated": "2026-01-31 20:00", "by": "", "topics": [{"id": "short-name", "group": "", "minutes": 15, "title": "", "why": "", "matter": "", "quotes": [{"text": "", "day": "2026-01-31", "chat": "transcripts/…/….md", "message": 12}], "questions": ["", "", ""]}]}'
+    return {"text": L(f"""Please refresh the topics I can choose from when I have time to think.
+
+1. Read {start} first, then my recent chats, summaries and topic pages. Look for what I keep coming back to, contradict myself on, or left without an answer. Skip chores and anything a search can settle.
+2. Update {path}. Keep the topics that still fit and never change their id. Remove a topic only if it no longer makes sense and I have written nothing about it (see my-thoughts.json next to it, which you must not change). Aim for 15 to 25 topics.
+3. For each topic: a title that is a real question; "why" in one or two sentences, based only on the records; one or two exact quotes from me, with the chat file and message number, checked against the original; three short questions that open the thinking. No advice, no plans, no guesses about my feelings.
+4. "minutes" is 5, 15 or 30. "matter" is the exact name of a topic page, or empty. Never include passwords, ID numbers or addresses.
+5. Keep this shape, valid JSON: {shape}
+6. Also add to {av.VAULT / WORDS}, keeping its shape and its other entries: exact sentences of mine worth meeting again months later, not commands to an AI. For each, "background" says in two or three sentences what was going on, what I was replying to, and what came of it, using only the records. Then set its "updated" to now.
+
+Then tell me briefly which topics are new and which you removed.""", f"""请帮我更新「选题」，就是我有空思考时可以挑的那些题目。
+
+1. 先读 {start}，再看我最近的聊天、对话总结和主题页。找我反复提到的、前后矛盾的、没有想出答案的事。琐事和查一下就有答案的不要。
+2. 更新 {path}。还合适的选题留着，id 不要改。只有已经不成立、而且我没写过想法的才能删（我写的在旁边的 my-thoughts.json 里，不要改它）。总数保持在 15 到 25 个。
+3. 每个选题：标题是一个真正的问题；why 用一两句话说明为什么值得想，只根据记录写；附一两句我的原话，写明聊天文件和消息编号，并回原文核对一字不差；再写三个能打开思路的小问题。不要给建议、不要列计划、不要猜我的心情。
+4. minutes 填 5、15 或 30。matter 填主题页的准确名字，没有就留空。不要写入密码、证件号和住址。
+5. 保持这个格式，必须是有效的 JSON：{shape}
+6. 顺便补充 {av.VAULT / WORDS}，保持原来的格式和已有内容：挑几句隔几个月再看仍有意思的我的原话，不要挑给 AI 下的指令。background 用两三句话写清当时在做什么、在回应什么、后来怎样，只根据记录写。写完把它的 updated 改成现在。
+
+最后简短告诉我新增了哪些、删了哪些。""")}
+
+
+def thoughts_page(data):
+    lines = [L("# My thoughts", "# 我的想法"), "", L("Written by the user on the web page. This file is generated; edit the thoughts there.", "用户自己在网页上写的。本文件自动生成，请在网页里修改。"), ""]
+    for t in data["thoughts"]:
+        lines += [f"## {t['at']} · {t['matter'] or L('No matter', '没有归到哪件事')}", "", *([L("Question: ", "问题：") + " ".join(t["question"].split()), ""] if t["question"] else []), t["text"], ""]
+    if data["settled"]:
+        lines += [L("# Settled questions", "# 已经想清楚的问题"), "", *(f"- {x['at'][:10]} · {x['matter']} · " + " ".join(x["text"].split()) for x in data["settled"]), ""]
+    if data["finished"]:
+        lines += [L("# Topics I have thought through", "# 想过的选题"), "", *(f"- {x['at'][:10]} · {x['title']}" for x in data["finished"]), ""]
+    return "\n".join(lines)
+
+
+def field(asked, name, limit=THOUGHT_LIMIT):
+    value = asked.get(name, "")
+    if not isinstance(value, str) or len(value) > limit:
+        raise ValueError(L("Not saved: the text is too long or has the wrong format.", "没有保存：内容太长或格式不对。"))
+    if av.SECRET.search(value):
+        raise ValueError(L("Not saved: this looks like it contains a password or key. Remove it and try again.", "没有保存：内容里好像有密码或密钥，请删掉再试。"))
+    return value.strip()
+
+
+def change(asked):
+    """One change to the user's own thoughts, favourites or settled questions."""
+    if not isinstance(asked, dict):
+        raise ValueError(L("The request has the wrong format.", "请求格式不对。"))
+    action, id = asked.get("do"), field(asked, "id")
+    matter, text, question = field(asked, "matter", 300), field(asked, "text"), field(asked, "question")
+    topic = field(asked, "topic", 100)
+    chosen = next((t for t in ideas()["topics"] if t["id"] == topic), None) if topic and action in ("pick", "finish") else None
+    if topic and not chosen and action in ("pick", "finish"):
+        raise LookupError(L("This topic was not found. The list may have been refreshed.", "没有找到这个选题，可能已经更新过了。"))
+    now = dt.datetime.now()
+    stamp = now.strftime("%Y-%m-%d %H:%M")
+    with writing, av.notes_lock():
+        data = mine()
+        thought = next((t for t in data["thoughts"] if t["id"] == id), None)
+        if action in ("add", "edit") and not text:
+            raise ValueError(L("Write something first.", "请先写点内容。"))
+        if action in ("edit", "remove") and not thought:
+            raise LookupError(L("This thought was not found. It may have been deleted.", "没有找到这条想法，可能已经删除。"))
+        if action == "add":
+            id = secrets.token_hex(8)
+            data["thoughts"].insert(0, {"id": id, "matter": matter, "question": question, "text": text, "at": stamp, "edited": "", **({"topic": topic} if topic else {})})
+        elif action == "edit":
+            thought.update(matter=matter, text=text, edited=stamp)
+        elif action == "remove":
+            data["thoughts"].remove(thought)
+            data["removed"].insert(0, {**thought, "removed": stamp})
+        elif action == "restore":
+            back = next((t for t in data["removed"] if t["id"] == id), None)
+            if not back:
+                raise LookupError(L("This thought can no longer be restored.", "这条想法已经无法恢复。"))
+            data["removed"].remove(back)
+            back.pop("removed")
+            data["thoughts"] = sorted([back, *data["thoughts"]], key=lambda t: t["at"], reverse=True)
+        elif action in ("star", "unstar") and matter:
+            data["stars"] = [x for x in data["stars"] if x != matter] + ([matter] if action == "star" else [])
+        elif action in ("settle", "reopen") and matter and text:
+            data["settled"] = [x for x in data["settled"] if (x["matter"], x["text"]) != (matter, text)]
+            if action == "settle":
+                data["settled"].insert(0, {"matter": matter, "text": text, "at": stamp})
+        elif action == "pick" and topic:
+            data["picked"] = {"id": topic, "at": stamp}
+        elif action == "unpick":
+            data["picked"] = None
+        elif action in ("finish", "unfinish") and topic:
+            data["finished"] = [x for x in data["finished"] if x["id"] != topic]
+            if action == "finish":
+                data["finished"].insert(0, {"id": topic, "title": chosen["title"], "at": stamp})
+                if data["picked"] and data["picked"]["id"] == topic:
+                    data["picked"] = None
+        else:
+            raise ValueError(L("The request has the wrong format.", "请求格式不对。"))
+        data["removed"] = [t for t in data["removed"] if t["removed"] > (now - dt.timedelta(days=UNDO_DAYS)).strftime("%Y-%m-%d %H:%M")]
+        path = av.VAULT / MINE
+        av.write_json(path, data)
+        av.atomic(path.with_suffix(".md"), thoughts_page(data))
+    return {"id": id}
+
+
+def still_open(m):
+    """Questions and next steps. The topic page is the newer word on them, so summaries count only without one."""
+    if m["page"]:
+        found = parts(m["page"]["body"])
+        return [{"kind": k, "text": x} for k in ["open", "next"] for x in points(found.get(k, ""))]
+    return [{"kind": k, "text": x} for n in m["notes"] for f in [parts(n["body"])] for k in ["open", "unsure", "next", "undone"] for x in points(f.get(k, ""))]
+
+
+def matter_item(m, own=None):
+    own = own or mine()
+    settled = {x["text"] for x in own["settled"] if x["matter"] == m["name"]}
+    page, notes = m["page"], m["notes"]
+    named = [n["category"] for n in notes if n["category"] != av.unsorted()]
+    return {"name": m["name"], "category": named[0] if named else av.unsorted(), "summary": page["summary"] if page and page["summary"] else av.note_gist(notes[0]["body"]) or notes[0]["title"] if notes else "",
+            "time": max([*([page["updated"]] if page else []), *(n["saved"] for n in notes)], default=""), "keywords": keywords(m), "notes": len(notes), "open": [o for o in still_open(m) if av.masked(o["text"]).strip() not in settled],
+            "related": page["related"] if page else [], "starred": m["name"] in own["stars"], "thoughts": sum(t["matter"] == m["name"] for t in own["thoughts"])}
+
+
+def knowledge():
+    own, all = mine(), matters()
+    talks = [{"day": day(n), "matter": m["name"], "id": note_item(n)["id"], "title": n["title"], "gist": av.note_gist(n["body"])} for m in all for n in m["notes"]]
+    return {"matters": sorted((matter_item(m, own) for m in all), key=lambda m: m["time"], reverse=True), "talks": talks, "thoughts": own["thoughts"], "settled": own["settled"]}
+
+
+def quotes():
+    """The user's own words, to meet again later, each with what was going on at the time.
+
+    Those in WORDS have a background written for them. Summaries saved after it was written, or all of them
+    without it, give their own words with the one-line gist and the step in which they were said.
+    """
+    try:
+        saved = av.read_json(av.VAULT / WORDS, {})
+        chosen, since = saved.get("quotes", []), saved.get("updated", "") if saved.get("quotes") else ""
+        if not isinstance(since, str) or not all(q["text"] and q["day"] and all(isinstance(q.get(k, ""), str) for k in ["text", "day", "background", "matter", "chat", "doc"]) for q in chosen):
+            raise ValueError
+    except (ValueError, TypeError, KeyError, AttributeError):
+        chosen, since = [], ""  # still something to show; the file itself is left alone
+    everything = matters()
+    known, squeeze = {m["name"] for m in everything}, lambda s: re.sub(r"\s+", "", s)
+    found = [{"background": "", "chat": "", "message": 0, "doc": "", **q, "matter": q["matter"] if q.get("matter") in known else ""} for q in chosen]
+    seen = {squeeze(q["text"]) for q in found}
+    for m in everything:
+        for n in m["notes"]:
+            if since and n["saved"] <= since:
+                continue
+            told = parts(n["body"], others=True)
+            for x in points(told.get("quotes", "")):
+                said = re.search(r"「(.+)」|“(.+)”", x, re.S)
+                if said and 8 <= len(text := (said.group(1) or said.group(2)).strip()) <= 140 and "http" not in text and squeeze(text) not in seen:
+                    seen.add(squeeze(text))
+                    step = next((h for h, inside in stages(told.get("steps", "")) if h and squeeze(text) in squeeze(inside)), "")
+                    found.append({"text": text, "day": day(n), "matter": m["name"], "background": "\n".join(s for s in [av.note_gist(n["body"]) or n["title"], step] if s), "chat": "", "message": 0, "doc": note_item(n)["id"]})
+    return {"quotes": found}
+
+
+def export(name):
+    """Everything saved on one matter as a single Markdown text."""
+    m = next((m for m in matters() if m["name"] == name), None)
+    if not m:
+        raise LookupError(L("Nothing is saved under this name. It may have been renamed.", "没有找到这件事，可能已经改名。"))
+    pieces = [f"# {name}", matter_item(m)["summary"], *([m["page"]["body"]] if m["page"] else []), about_me(name)]
+    pieces += [f"# {day(n)} · {n['title']}\n\n{n['body']}" for n in sorted(m["notes"], key=day)]
+    return {"text": "\n\n".join(x for x in pieces if x) + "\n"}
+
+
+def about_me(name):
+    """What the user wrote on this matter, to go with anything copied or exported."""
+    own = mine()
+    lines = [f"- {t['at']}" + (L(" (on the question: ", "（关于问题：") + " ".join(t["question"].split()) + L(")", "）") if t["question"] else "") + "\n\n" + "\n".join("  " + x for x in t["text"].splitlines()) for t in own["thoughts"] if t["matter"] == name]
+    done = [f"- {x['at'][:10]} · " + " ".join(x["text"].split()) for x in own["settled"] if x["matter"] == name]
+    return "\n\n".join(([L("## Thoughts I added later", "## 我后来补充的想法"), *lines] if lines else []) + ([L("## Questions I have settled", "## 我已经想清楚的问题"), "\n".join(done)] if done else []))
+
+
+def matter(name):
+    m = next((m for m in matters() if m["name"] == name), None)
+    if not m:
+        raise LookupError(L("Nothing is saved under this name. It may have been renamed.", "没有找到这件事，可能已经改名。"))
+    talks = []
+    for n in sorted(m["notes"], key=day):
+        found = parts(n["body"], others=True)
+        # A summary written freely has no such section; its own headings then tell how the thinking went.
+        steps = stages(found["steps"]) if "steps" in found else [(h, t) for h, t in found.items() if h not in PARTS and not ASIDE.match(h)]
+        talks.append({**note_item(n), "day": day(n), "gist": found.get("gist", ""), "stages": [{"title": h, "text": t} for h, t in steps],
+                      **{k: found.get(k, "") for k in ["background", "turns", "ended", "cares", "cards", "unsure", "undone", "quotes"]}})
+    page = m["page"]
+    found = parts(page["body"]) if page else {}
+    return {**matter_item(m), "talks": talks, "page": topic_item(page)["id"] if page else "", "mine": [t for t in mine()["thoughts"] if t["matter"] == name], "folder": av.TOPICS, "note_folder": av.N("notes"), **{k: found.get(k, "") for k in ["now", "changes", "decisions", "facts"]}}
+
+
+def mentions(m, words):
+    """Where the words were said, sorted into how the thinking went, what matters, and what is still open."""
+    result = {"thinking": [], "key": [], "open": []}
+    docs = ([(topic_item(m["page"])["id"], m["page"]["updated"][:10], m["page"]["body"])] if m["page"] else []) + [(note_item(n)["id"], day(n), n["body"]) for n in sorted(m["notes"], key=day)]
+    for id, when, body in docs:
+        for part, text in parts(body, others=True).items():
+            if ASIDE.match(part):
+                continue
+            kind = "thinking" if part in THINKING else "open" if part in OPEN else "key"
+            for heading, inside in stages(text):
+                for x in points(inside) if part not in THINKING else re.split(r"\n\s*\n", inside):
+                    if all(w in (heading + " " + x).casefold() for w in words) and any(w in x.casefold() for w in words):
+                        result[kind].append({"part": part, "stage": heading, "text": excerpt(x, words), "doc": id, "day": when})
+    return {k: {"count": len(v), "shown": v[:MENTIONS]} for k, v in result.items()}
+
+
+def keyword(q):
+    """Every matter a keyword touches, surest first, with the passages that mention it."""
+    words, ranked = q.casefold().split(), []
+    if not words:
+        return {"matters": [], "thoughts": []}
+    own = mine()
+    for order, m in enumerate(matters()):
+        item = matter_item(m, own)
+        sure = av.closeness(q, [m["name"], *item["keywords"]], " ".join([item["summary"], *(n["title"] for n in m["notes"])]))
+        said = mentions(m, words)
+        total = sum(x["count"] for x in said.values())
+        if sure >= 2 or total:
+            named = av.closeness(q, [m["name"]])
+            ranked.append((-(named if named >= 3 else 0), -(sure if sure >= 2 else 0), -total, order, {**item, "said": said, "total": total}))
+    return {"matters": [x[-1] for x in sorted(ranked, key=lambda x: x[:-1])],
+            "thoughts": [t for t in own["thoughts"] if all(w in " ".join([t["text"], t["question"], t["matter"]]).casefold() for w in words)]}
+
+
 def bundle(topic):
     text, _, skipped = av.recall_notes(topic)
+    if added := about_me(topic):
+        text += "\n\n==========\n\n" + added + "\n"
     return {"text": text, "skipped": skipped}
 
 
-GET = {"overview": overview, "doc": document, "chats": chats, "chat": chat, "message": whole_message, "search-docs": search_docs, "search-chats": search_chats, "prompt": lambda: {"text": av.note_prompt()}, "bundle": bundle}
+GET = {"overview": overview, "knowledge": knowledge, "matter": matter, "keyword": keyword, "quotes": quotes, "ideas": ideas, "ideas-prompt": ideas_prompt, "export": export, "doc": document, "chats": chats, "chat": chat, "message": whole_message, "search-docs": search_docs, "search-chats": search_chats, "prompt": lambda: {"text": av.note_prompt()}, "bundle": bundle}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -253,7 +603,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.data({"error": L("Access denied.", "拒绝访问。")}, 403)
         if not self.allowed():
             return self.data({"error": L("Double-click \"Open AgentVault\" to open it again.", "请双击「打开知识库界面」重新打开。")}, 401)
-        if self.path not in ("/api/save", "/api/language"):
+        if self.path not in ("/api/save", "/api/language", "/api/mine"):
             return self.data({"error": L("There is no such page.", "没有这个页面。")}, 404)
 
         def received():
@@ -274,7 +624,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError(L("Not saved: the content is not text.", "没有保存：内容不是文字。"))
             result = av.accept_summary(markdown)
             return {"message": result["message"], "id": "总结/" + Path(result["path"]).name}
-        self.handle_api(save if self.path == "/api/save" else switch)
+        self.handle_api({"/api/save": save, "/api/language": switch, "/api/mine": lambda: change(received())}[self.path])
 
 
 def serve(port=PORT):

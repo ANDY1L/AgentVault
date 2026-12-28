@@ -93,10 +93,20 @@ A summary leaves things out. To keep the original words, import ChatGPT's offici
 
 ## Web page
 
-Double-click `Open AgentVault` to open the vault in your browser. You can browse topic pages, summaries, and rules, search and read original chats, copy content for another AI, and paste in a new summary.
+Double-click `Open AgentVault` to open the vault in your browser.
+
+- **Look up a keyword**: see which matters it comes up in, how you were thinking, the main points, and what is still open.
+- **Everything**: one page per matter, joining its topic page and summaries into a summary, how your thinking went, main points, open questions, and your own words. It shows saved text and rewrites nothing.
+- **Keep thinking**: open questions and next steps. The copy button includes the background, ready for any AI.
+- **Topics**: questions worth thinking about, drawn from your records. Pick one when you have a moment, or be given one at random; each comes with your own words and a few ways in. The one you pick stays on the home page until you mark it as thought through. An AI writes the topics to `knowledge/manual/thinking-topics.json`, and they do not refresh by themselves: use "Copy the request" and give it to Codex or Claude Code to look for new ones.
+- **My thoughts**: jot anything down, or write about one question. Thoughts can be edited or deleted (and restored for 30 days). You can also mark a question as settled and keep favourites.
+- **Timeline, connections, old words**: look back by month, see which matters share keywords, and meet one thing you once said each day, with what was going on at the time. An AI picks these and writes the background, in `knowledge/manual/old-words.json`.
+- **Quick search**: press ⌘K. Press ? for all shortcuts.
+- **Take it with you**: copy for an AI, export Markdown, or print to PDF. Your later thoughts are included.
+- **Sources**: topic pages, summaries, original chats, and rules. You can also paste in a new summary.
 
 - Keep the terminal window open while you use it; closing it stops the page.
-- It is only reachable from this computer. It can add summaries and switch the language, but cannot change or delete saved content, and it masks text that looks like a key.
+- It is only reachable from this computer. It cannot change or delete saved chats, summaries, topic pages, or rules. What you write on the page is kept in `knowledge/manual/my-thoughts.json`, with a copy for AIs in `my-thoughts.md`. It masks text that looks like a key.
 - The access key changes each time you open it. Do not share an address containing `#key=`.
 
 ## Switching agents or accounts
