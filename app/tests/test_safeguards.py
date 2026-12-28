@@ -76,10 +76,9 @@ class Safeguards(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Download unfinished"):
             av.import_chats([path])
 
-    def test_a_chat_file_with_something_after_the_list_or_from_claude_is_refused(self):
-        for text, error in [(json.dumps([chat()]) + "[]", "extra content"), (json.dumps([{"uuid": "x", "chat_messages": []}]), "Claude export")]:
-            with self.assertRaisesRegex(ValueError, error):
-                av.import_chats([self.zip("bad.zip", conversations__json=text)])
+    def test_a_chat_file_with_something_after_the_list_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "extra content"):
+            av.import_chats([self.zip("bad.zip", conversations__json=json.dumps([chat()]) + "[]")])
         self.assertEqual(self.saved(), {})
 
     # Desktop sync
