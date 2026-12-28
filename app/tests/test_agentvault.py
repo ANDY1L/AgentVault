@@ -2,6 +2,7 @@ import contextlib
 import importlib.util
 import json
 from pathlib import Path
+import shutil
 import sqlite3
 import subprocess
 import tempfile
@@ -79,7 +80,7 @@ class ArchiveIntegration(unittest.TestCase):
     def test_compressed_rollouts_and_wal_snapshot(self):
         source = self.seed()
         zst = self.codex / "sessions/compressed.jsonl.zst"
-        subprocess.run(["/opt/homebrew/bin/zstd", "-q", str(source), "-o", str(zst)], check=True)
+        subprocess.run([shutil.which("zstd"), "-q", str(source), "-o", str(zst)], check=True)
         live = sqlite3.connect(self.codex / "state_5.sqlite")
         live.execute("PRAGMA journal_mode=WAL")
         live.execute("CREATE TABLE threads (id text)")
