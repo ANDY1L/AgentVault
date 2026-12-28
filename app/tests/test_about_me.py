@@ -131,7 +131,7 @@ class AboutMe(unittest.TestCase):
                            "memories": {"memories": list(memories), "memory_num_tokens": 9}, "summary": None, "instructions": None, **parts}, ensure_ascii=False, indent=2)
 
     def test_an_exported_chatgpt_memory_is_kept_as_it_came_and_can_be_looked_up(self):
-        film = {"id": "1", "content": "User photographs on film.", "updated_at": "2026-03-04T12:00:00Z", "conversation_id": "11111111-2222-4333-8444-555555555555", "status": "warm"}
+        film = {"id": "1", "content": "User photographs on film.", "created_timestamp": 1772625600.5, "last_updated": None, "updated_at": "2026-03-05", "conversation_id": "11111111-2222-4333-8444-555555555555", "status": "warm"}
         file = self.exported("one@example.com", film, {"id": "2", "content": "Key " + SECRET}, problems=["custom instructions: HTTP 500"],
                              summary={"sections": [{"title": "Overview", "description": "Studies statistics.\n\n- Likes tea."}]}, instructions={"about_model_message": "Answer in Chinese.", "enabled": True})
         r = self.ask(do="import", text=file, source="ChatGPT")

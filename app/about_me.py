@@ -169,7 +169,7 @@ def read_export(data, source, name):
         found.append(entry("", text, source=(source + part)[:100], day=day, basis=basis, chat=chat, refs=[f"{name}#{ref}"]))
 
     for i, m in enumerate((data["memories"] or {}).get("memories") or []):
-        stamp = av.utc(m.get("updated_at") or m.get("created_at"))
+        stamp = av.utc(m.get("last_updated") or m.get("created_timestamp") or m.get("updated_at"))  # updated_at is only a day, and in UTC
         take(m.get("content"), f"memories.memories.{i}", day=av.local(stamp)[:10] if stamp else "", chat=str(m.get("conversation_id") or ""))
     for i, x in enumerate((data["summary"] or {}).get("sections") or []):
         for line in str(x.get("description") or "").splitlines():
