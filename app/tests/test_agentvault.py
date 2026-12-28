@@ -26,7 +26,7 @@ class ArchiveIntegration(unittest.TestCase):
             p.mkdir(parents=True, exist_ok=True)
         av.VAULT = self.vault
         (self.vault / "对话总结").mkdir()  # a vault begun in Chinese
-        av.write_json(self.vault / "config/config.json", {"language": "zh", "min_free_bytes": 1, "sources": [{"tool": "codex", "root": str(self.codex)}, {"tool": "claude-code", "root": str(self.claude)}], "external_backup": {"enabled": False}, "zstd_path": "/opt/homebrew/bin/zstd"})
+        av.write_json(self.vault / "config/config.json", {"language": "zh", "min_free_bytes": 1, "sources": [{"tool": "codex", "root": str(self.codex)}, {"tool": "claude-code", "root": str(self.claude)}], "external_backup": {"enabled": False}, "zstd_path": shutil.which("zstd")})
 
     def tearDown(self):
         self.tmp.cleanup()
