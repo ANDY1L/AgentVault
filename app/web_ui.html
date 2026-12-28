@@ -197,6 +197,18 @@ a.tile{transition:background .2s}a.tile:hover{background:var(--tint);text-decora
 #tm{max-width:min(360px,100%)}
 .row label input{flex:none;min-width:0;margin-left:8px}
 .card h4{margin:16px 0 0;font-size:14px;color:var(--soft)}
+.calendars{grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
+.mini{background:var(--panel);border-radius:18px;padding:16px}.mini>a{color:inherit}
+.mini .grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin-top:8px;text-align:center;font-size:12px;line-height:26px}
+.mini .grid span{color:var(--soft);opacity:.6}.mini .grid a{border-radius:6px;color:var(--ink);text-decoration:none}
+.mini .d1{background:color-mix(in srgb,var(--blue) 18%,transparent)}.mini .d2{background:color-mix(in srgb,var(--blue) 42%,transparent)}.mini .grid .d3{background:var(--blue);color:#fff}
+.axis{list-style:none;margin:0 0 0 6px;padding:0;border-left:2px solid var(--line)}
+.axis li{position:relative;padding:0 0 18px 22px}.axis li::before{content:"";position:absolute;left:-7px;top:6px;width:12px;height:12px;border-radius:50%;background:var(--blue)}
+.axis a{display:block;overflow-wrap:anywhere}.axis .on{font-weight:600;color:inherit}.axis .what{color:inherit;padding:2px 0}
+h2.none{color:var(--soft);font-weight:400}
+.lanes{display:flex;background:var(--panel);border-radius:18px;padding:12px 0 12px 16px}
+.lanes .names{flex:none;width:120px;padding-top:22px;font-size:14px}.lanes .names div{height:34px;line-height:28px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lanes .scroll{flex:1;overflow-x:auto}.lanes svg{display:block;fill:var(--blue)}.lanes text{fill:var(--soft);font-size:12px}.lanes text.small{text-anchor:middle}.lanes line{stroke:var(--line)}
 .calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;max-width:620px;text-align:center}
 .calendar>*{border-radius:10px;padding:6px 0;line-height:1.3}
 .calendar>a{display:flex;flex-direction:column;background:var(--panel);color:inherit}.calendar>a:hover{background:var(--tint);text-decoration:none}
@@ -642,6 +654,58 @@ function timeDetail(x, more){
   ${x.gist ? `<p>${esc(x.gist)}</p>` : ""}${quotes.length ? `<details><summary>${T("Quotes kept in the summary", "总结里记下的原话")}</summary><div class="md">${md(quotes.map(q => "- " + q.replace(/\n\s*/g, " ")).join("\n"))}</div></details>` : ""}
   ${said.length ? `<h4>${T("What you said", "你当时说的")}</h4>${said.slice(0, 3).join("")}${said.length > 3 ? `<details><summary>${T(`${said.length - 3} more`, `还有 ${said.length - 3} 条`)}</summary>${said.slice(3).join("")}</details>` : ""}` : ""}</article>`;
 }
+/* The same records in the other forms of the overview. All run from now back into the past. */
+const VIEWS = {tiles: T("Tiles", "方块"), calendar: T("Calendar", "日历"), axis: T("Vertical line", "竖时间轴"), lanes: T("Rows", "分行图")};
+let timeView = VIEWS[store.get("vault-time-view")] ? store.get("vault-time-view") : "tiles", axisMonths = 3, laneZoom = "month", laneRows = "source";
+const newest = xs => [...xs].reverse();
+function monthsBetween(first, last){
+  const out = [];
+  if (!first) return out;
+  for (let y = +last.slice(0, 4), m = +last.slice(5); ; m > 1 ? m-- : (m = 12, y--)) {
+    const k = `${y}-${String(m).padStart(2, "0")}`;
+    if (k < first) return out;
+    out.push(k);
+  }
+}
+const byYear = (months, box, draw) => [...group(months, m => m.slice(0, 4))].map(([y, ms]) => `<section><h2>${y}</h2><div class="${box}">${ms.map(draw).join("")}</div></section>`).join("");
+function miniMonth(m, days){
+  const blank = (new Date(m + "-01T12:00").getDay() + 6) % 7, count = new Date(+m.slice(0, 4), +m.slice(5), 0).getDate();
+  return `<div class="mini"><a href="${timeLink(m)}"><b>${monthName(m)}</b></a><div class="grid">${"<span></span>".repeat(blank)}${Array.from({length: count}, (_, i) => { const d = `${m}-${String(i + 1).padStart(2, "0")}`, xs = days.get(d); return xs ? `<a class="d${xs.length > 5 ? 3 : xs.length > 1 ? 2 : 1}" href="${timeLink(d)}" title="${esc([counted(xs), ...spread([...new Set(xs.map(x => short(x.title, 30)))], 3)].join("\n"))}">${i + 1}</a>` : `<span>${i + 1}</span>`; }).join("")}</div></div>`;
+}
+function axis(months, keys){
+  const shown = keys.slice(0, axisMonths);
+  return shown.map(m => months.has(m) ? `<section><h2><a href="${timeLink(m)}">${monthName(m, true)}</a></h2><ol class="axis">${newest(group(months.get(m), x => x.day)).map(([d, xs]) => {
+    // Things that happened come before chats, and order notices last.
+    const first = [...xs].sort((a, b) => (a.minor ? 2 : a.kind === "life" ? 0 : 1) - (b.minor ? 2 : b.kind === "life" ? 0 : 1));
+    return `<li><a class="on" href="${timeLink(d)}">${dayName(d)}</a>${first.slice(0, 6).map(x => `<a class="what" href="${x.href}">${esc(short(x.title, 80))}</a>`).join("")}${xs.length > 6 ? `<a class="soft" href="${timeLink(d)}">${T(`${xs.length - 6} more`, `还有 ${xs.length - 6} 条`)}</a>` : ""}</li>`; }).join("")}</ol></section>` : `<h2 class="none">${monthName(m, true)}</h2>`).join("") + (keys.length > shown.length ? `<p><button class="btn" id="earlier">${T("Show earlier", "看更早的")}</button></p>` : "");
+}
+/* Weeks start on Monday. A day is counted in UTC, so that no clock change moves it. */
+const dayNumber = d => Date.parse(d + "T00:00Z") / 864e5, dayText = n => new Date(n * 864e5).toISOString().slice(0, 10);
+function laneColumns(first, last){
+  if (laneZoom === "month") return monthsBetween(first.slice(0, 7), last.slice(0, 7));
+  const from = laneZoom === "week" ? x => dayNumber(x) - (new Date(x + "T00:00Z").getUTCDay() + 6) % 7 : dayNumber, out = [];
+  for (let n = from(last); n >= from(first); n -= laneZoom === "week" ? 7 : 1) out.push(dayText(n));
+  return out;
+}
+const laneColumn = d => laneZoom === "month" ? d.slice(0, 7) : laneZoom === "week" ? dayText(dayNumber(d) - (new Date(d + "T00:00Z").getUTCDay() + 6) % 7) : d;
+function lanes(items){
+  if (!items.length) return "";
+  const columns = laneColumns(items[0].day, items.at(-1).day), at = new Map(columns.map((c, i) => [c, i])), rows = new Map();
+  const names = x => laneRows === "source" ? x.sources.filter(shows).map(sourceLabel) : [x.category || x.matter || T("No topic", "没有归类")];
+  for (const x of items) for (const n of names(x)) rows.has(n) ? rows.get(n).push(x) : rows.set(n, [x]);
+  // What has no topic goes last, however much there is of it.
+  const none = T("No topic", "没有归类");
+  let list = [...rows].sort((a, b) => (a[0] === none) - (b[0] === none) || b[1].length - a[1].length);
+  if (list.length > 14) { const last = list.filter(r => r[0] === none), rest = list.filter(r => r[0] !== none); list = [...rest.slice(0, 12), [T("All other topics", "其余主题"), rest.slice(12).flatMap(r => r[1])], ...last]; }
+  const w = {month: 46, week: 20, day: 14}[laneZoom], h = 34, width = columns.length * w;
+  // A label over the first column of each year, and of each month when the columns are smaller than that.
+  let marks = "", before = "";
+  columns.forEach((c, i) => { const m = laneZoom === "month" ? c.slice(0, 4) : c.slice(0, 7); if (m !== before) { marks += `<text x="${i * w + 3}" y="14">${laneZoom === "month" ? m : m.replace("-", "/")}</text><line x1="${i * w}" y1="0" x2="${i * w}" y2="${22 + list.length * h}"/>`; before = m; } if (laneZoom === "month") marks += `<text class="small" x="${i * w + w / 2}" y="${36 + list.length * h}">${+c.slice(5)}</text>`; });
+  const cells = list.map(([name, xs], r) => [...group(xs, x => laneColumn(x.day))].map(([c, ys]) => { const size = Math.min(1, .3 + Math.log2(ys.length) * .16); return `<a href="${timeLink(laneZoom === "month" ? c : laneZoom === "day" ? c : ys[0].day.slice(0, 7))}"><rect x="${at.get(c) * w + 2}" y="${24 + r * h}" width="${w - 3}" height="${h - 6}" rx="4" fill-opacity="${size.toFixed(2)}"><title>${esc([name + " · " + c, counted(ys), ...spread([...new Set(ys.map(y => short(y.title, 40)))], 5)].join("\n"))}</title></rect></a>`; }).join("")).join("");
+  const chip = (key, value, now, label) => `<button class="btn small" data-${key}="${value}" aria-pressed="${value === now}">${label}</button>`;
+  return `<div class="row" id="lane">${chip("zoom", "month", laneZoom, T("By month", "按月"))}${chip("zoom", "week", laneZoom, T("By week", "按周"))}${chip("zoom", "day", laneZoom, T("By day", "按天"))}<span class="push"></span>${chip("rows", "source", laneRows, T("Rows by source", "按来源分行"))}${chip("rows", "topic", laneRows, T("Rows by topic", "按主题分行"))}</div>
+  <div class="lanes"><div class="names">${list.map(([name]) => `<div>${esc(name)}</div>`).join("")}</div><div class="scroll"><svg width="${width}" height="${44 + list.length * h}">${marks}${cells}</svg></div></div>`;
+}
 async function timeline(at, mine){
   const [{chats}, {entries, pending, damaged}] = await Promise.all([api("timeline"), api("life")]);
   const level = /^\d{4}-\d\d-\d\d$/.test(at) ? "day" : /^\d{4}-\d\d$/.test(at) ? "month" : "all";
@@ -655,22 +719,31 @@ async function timeline(at, mine){
   const step = (k, label) => k ? `<a class="btn small" href="${timeLink(k)}">${label}</a>` : keys.length ? `<span class="btn small off">${label}</span>` : "";
   let body = "";
   if (level === "all") {
-    const first = monthKeys[0], last = monthKeys.at(-1), years = [];
-    if (first) for (let y = +last.slice(0, 4); y >= +first.slice(0, 4); y--) years.push(y);
-    body = years.map(y => `<section><h2>${y}</h2><div class="year">${Array.from({length: 12}, (_, i) => `${y}-${String(i + 1).padStart(2, "0")}`).filter(m => m >= first && m <= last).map(m => monthTile(m, months.get(m))).join("")}</div></section>`).join("") + (waiting ? `<p><a href="#/dates">${T(waiting + " items whose date is to be confirmed, not on the timeline", waiting + " 条日期待确认，没有放进时间线")} ›</a></p>` : "");
+    const keys = monthsBetween(monthKeys[0], monthKeys.at(-1));
+    const forms = {
+      tiles: () => byYear(keys, "year", m => monthTile(m, months.get(m))),
+      calendar: () => byYear(keys, "year calendars", m => miniMonth(m, days)),
+      axis: () => axis(months, keys),
+      lanes: () => lanes(items),
+    };
+    body = (keys.length ? forms[timeView]() : "") + (waiting ? `<p><a href="#/dates">${T(waiting + " items whose date is to be confirmed, not on the timeline", waiting + " 条日期待确认，没有放进时间线")} ›</a></p>` : "");
   } else if (level === "month") {
     body = (months.has(at) ? calendar(at, days) : "") + [...group(months.get(at) || [], x => x.day)].map(([d, xs]) => `<section class="month"><h2><a href="${timeLink(d)}">${dayName(d)}</a></h2><div class="list">${xs.map(timeRow).join("")}</div></section>`).join("");
   } else {
     body = (days.get(at) || []).map(x => timeDetail(x, more)).join("");
   }
   view.innerHTML = `<h1>${T("Timeline", "时间线")}</h1>
-  <p class="soft">${level === "all" ? T("Each tile is a month, and each bar in it a day. Open a month, then a day, to read what you said.", "一格是一个月，里面一根柱子是一天。先点月份，再点某一天，看当时说了什么。") : level === "month" ? T("The number under a date is how much there is that day. Open a day to read what you said.", "日期下面的数字是那天的记录数。点日期看当时说了什么。") : T("What happened this day: conversations, what you said, and things gathered from your mail and recordings. Those were put together by an AI, so check the original records.", "这天的事：对话、你说过的话，以及从邮件和录音里整理出的事。整理的部分是 AI 做的，以原始记录为准。")}</p>
+  <p class="soft">${level === "all" ? {tiles: T("Each tile is a month, and each bar in it a day. Open a month, then a day.", "一格是一个月，里面一根柱子是一天。先点月份，再点某一天。"), calendar: T("The darker a day, the more there is. Open a day, or a month by its name.", "颜色越深，那天的记录越多。点某一天，或点月份名。"), axis: T("Newest at the top. Open a day, or one thing.", "最近的在最上面。点日期，或直接点某件事。"), lanes: T("Newest on the left; scroll sideways for the past. A darker block holds more.", "最近的在左边，横向滚动看更早的。颜色越深记录越多，停在上面能看到是什么。")}[timeView] : level === "month" ? T("The number under a date is how much there is that day. Open a day to read what you said.", "日期下面的数字是那天的记录数。点日期看当时说了什么。") : T("What happened this day: conversations, what you said, and things gathered from your mail and recordings. Those were put together by an AI, so check the original records.", "这天的事：对话、你说过的话，以及从邮件和录音里整理出的事。整理的部分是 AI 做的，以原始记录为准。")}</p>
+  ${level === "all" ? `<div class="row" id="views">${Object.entries(VIEWS).map(([k, name]) => `<button class="btn small" data-view="${k}" aria-pressed="${k === timeView}">${name}</button>`).join("")}</div>` : ""}
   <div class="row crumbs">${crumbs.map(([to, name], i) => i === crumbs.length - 1 ? `<b>${esc(name)}</b>` : `<a href="${to}">${esc(name)}</a><span class="soft">›</span>`).join("")}<span class="push"></span>${step(before, T("‹ Earlier", "‹ 更早"))}${step(after, T("Later ›", "更晚 ›"))}</div>
   ${damaged ? `<p class="warn">${T(damaged + " lines in the timeline files could not be read.", "时间线文件里有 " + damaged + " 行读不出来。")}</p>` : ""}
   <div class="row" id="show">${[...new Set([...entries.flatMap(e => e.sources), "ai"])].sort((a, b) => Object.keys(SOURCES).indexOf(a) - Object.keys(SOURCES).indexOf(b)).map(k => `<button class="btn small" data-show="${esc(k)}" aria-pressed="${shows(k)}">${esc(sourceLabel(k))}</button>`).join("")}<span class="push"></span><button class="btn small" data-show="work" aria-pressed="${shows("work")}">${T("Coding and work sessions", "写代码等工作聊天")}</button>${entries.some(e => e.minor) ? `<button class="btn small" data-show="minor" aria-pressed="${shows("minor")}">${T("Orders and notices", "订单和通知")}</button>` : ""}</div>
   <div class="row">${entries.some(e => e.category) ? `<select id="tc" aria-label="${T("Filter by kind", "按类别筛选")}"><option value="">${T("Every kind", "所有类别")}</option>${[...new Set(entries.map(e => e.category).filter(Boolean))].map(c => `<option value="${esc(c)}"${c === timeCategory ? " selected" : ""}>${esc(c)}</option>`).join("")}</select>` : ""}<select id="tm" aria-label="${T("Filter by matter", "按事情筛选")}"><option value="">${T("Every matter", "所有事情")}</option>${matters.map(m => `<option value="${esc(m)}"${m === timeMatter ? " selected" : ""}>${esc(m)}</option>`).join("")}</select><label class="soft">${T("Go to date", "跳到日期")} <input type="date" id="td" value="${level === "day" ? esc(at) : ""}" min="${dayKeys[0] || ""}" max="${dayKeys.at(-1) || ""}"></label></div>
   ${body || `<p class="soft">${T("Nothing here", "这里没有记录")}${timeMatter ? T(" for this matter", "（按当前筛选的事情）") : ""}.</p>`}`;
   $("#tm").onchange = e => { timeMatter = e.target.value; redraw(); };
+  if ($("#views")) $("#views").onclick = e => { const b = e.target.closest("[data-view]"); if (!b) return; timeView = b.dataset.view; store.set("vault-time-view", timeView); redraw(); };
+  if ($("#earlier")) $("#earlier").onclick = () => { axisMonths += 6; redraw(); };
+  if ($("#lane")) $("#lane").onclick = e => { const b = e.target.closest("button"); if (!b) return; laneZoom = b.dataset.zoom || laneZoom; laneRows = b.dataset.rows || laneRows; redraw(); };
   if ($("#tc")) $("#tc").onchange = e => { timeCategory = e.target.value; redraw(); };
   $("#show").onclick = e => { const b = e.target.closest("[data-show]"); if (!b) return; timeShow[b.dataset.show] = !shows(b.dataset.show); store.set("vault-time-show", JSON.stringify(timeShow)); redraw(); };
   wireRecords();
