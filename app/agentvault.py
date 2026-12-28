@@ -104,7 +104,7 @@ def config():
 
 
 def language():
-    """Return "en" or "zh": the setting in config.json, else Chinese for a vault that began in Chinese, else English."""
+    """Return "en" or "zh". English unless the user chose Chinese, also for a vault that began in Chinese."""
     path = VAULT / "config/config.json"
     try:
         st = path.stat()
@@ -117,7 +117,7 @@ def language():
         except (ValueError, OSError):
             chosen = None  # the command that needs the settings will report it
         _LANGUAGE.update(key=key, chosen=chosen if chosen in ("en", "zh") else None)
-    return _LANGUAGE["chosen"] or ("zh" if (VAULT / NAMES["notes"][1]).is_dir() else "en")
+    return _LANGUAGE["chosen"] or "en"
 
 
 _LANGUAGE = {}
@@ -552,8 +552,47 @@ def normalize_chatgpt(obj):
     return role, text.strip(), typ if obj.get("current", True) else ASIDE
 
 
+def claude_text(block):
+    """(role, words) of one block of a Claude message. None for a block without words."""
+    typ = block.get("type", "")
+    if typ == "text":
+        return "assistant", str(block.get("text") or "")
+    if typ == "thinking":
+        return "recorded-reasoning", str(block.get("thinking") or "")
+    if typ in {"tool_use", "tool_result"}:  # without icons, approval settings and the like
+        return "tool", render({k: block[k] for k in ["type", "name", "input", "content", "is_error"] if block.get(k)})
+    return None
+
+
+def normalize_claude(obj):
+    message = obj.get("message")
+    if not isinstance(message, dict):
+        return None
+    person = message.get("sender") == "human"
+    blocks = [b for b in message.get("content") or [] if isinstance(b, dict)]
+    if obj["type"] == "claude-part":
+        block = message["content"][obj["block"]] if "block" in obj else None
+        if block:
+            item = claude_text(block)
+            role, text = item if item else ("context", "")
+        else:  # text that was pasted or attached: searchable, but not counted as what the user typed
+            file = message["attachments"][obj["attachment"]]
+            role, text = "attachment", "\n\n".join(str(file.get(k) or "") for k in ["file_name", "extracted_content"]).strip()
+        typ = block.get("type", "") if block else "attachment"
+    else:
+        role, typ = "user" if person else "assistant", "claude-message"
+        words = [str(b.get("text") or "") for b in blocks if b.get("type") == "text"]
+        text = "\n\n".join(x for x in words if x) if blocks else str(message.get("text") or "")
+        names = [re.sub(r"\s+", " ", str(f["file_name"])) for key in ["attachments", "files"] for f in message.get(key) or [] if isinstance(f, dict) and f.get("file_name")]
+        if names:
+            text += "\n\n" + L("[Attached: ", "[附件：") + ", ".join(dict.fromkeys(names)) + L("]", "]")
+    return role, text.strip(), typ if obj.get("current", True) else ASIDE
+
+
 def normalize(obj, tool, response_roles):
     typ = obj.get("type", "unknown")
+    if tool == "claude":
+        return normalize_claude(obj) if typ in {"claude-message", "claude-part"} else None
     if tool == "desktop-snapshot":
         return (obj["role"], obj["text"], typ) if typ == "desktop-message" else None
     if tool == "chatgpt":
@@ -891,6 +930,8 @@ def parse_conversation(rev, conn, asset_refs):
                         metadata["session_id"] += "/" + Path(rev["relative_path"]).stem
                 if typ == "chatgpt-chat":
                     metadata.update(project="ChatGPT", title=str(obj["chat"].get("title") or ""), session_id=str(obj["id"]))
+                if typ == "claude-chat":
+                    metadata.update(project="Claude", title=str(obj["chat"].get("name") or ""), session_id=str(obj["id"]))
                 if typ == "custom-title":
                     metadata["title"] = str(obj.get("customTitle", ""))
                 if typ == "ai-title":
@@ -945,7 +986,7 @@ def parse_conversation(rev, conn, asset_refs):
                         key = digest(sid + str(seq) + category + evidence)[:24]
                         conn.execute("INSERT OR REPLACE INTO candidates VALUES (?,?,?,?,?,?,?)", (key, sid, seq, category, status, evidence, ts))
                 if asides:
-                    md.write(L("# Other versions\n\nThese questions or answers have another version, and ChatGPT showed that one when the chat was exported.\n\n", "# 其他版本\n\n这些问题或回答还有另一个版本；导出时，ChatGPT 页面显示的是那一个。\n\n") + "".join(asides))
+                    md.write((L("# Other versions\n\nThese questions or answers were later asked or answered again. The chat above follows the newest version.\n\n", "# 其他版本\n\n这些问题或回答后来重新提问或重新回答过；上面的聊天是最新的那一版。\n\n") if rev["tool"] == "claude" else L("# Other versions\n\nThese questions or answers have another version, and ChatGPT showed that one when the chat was exported.\n\n", "# 其他版本\n\n这些问题或回答还有另一个版本；导出时，ChatGPT 页面显示的是那一个。\n\n")) + "".join(asides))
                 md.write(L("## Original events\n\n", "## 原始事件清单\n\n") + "\n".join(L(f"- `{k}`: {v}", f"- `{k}`：{v}") for k, v in sorted(types.items())))
                 md.write(L(f"\n\nValid JSON records: {count}; readable entries: {message_count}; malformed lines: {errors}; unfinished lines: {pending}. All original bytes are kept.\n", f"\n\n有效 JSON 记录：{count}；可读条目：{message_count}；格式错误行：{errors}；尚未写完整的行：{pending}。原始字节均保留。\n"))
             os.chmod(temp_output, 0o600)
@@ -1327,7 +1368,7 @@ def export_members(path):
             raise ValueError(L("The download contains a web or error page. Sign in to the requesting account and download again.", "下载到的是网页或错误提示。请登录申请导出的同一账号，重新下载。"))
         if header.startswith(b"pk"):
             raise ValueError(L("The ZIP appears incomplete or damaged. Download it again.", "ZIP 目录不完整或已损坏，请重新下载。"))
-        raise ValueError(L(f"Not a ChatGPT export: {path.name}. Choose the ZIP file you downloaded. If it is a ZIP, the download may be incomplete", f"这不是 ChatGPT 导出文件：{path.name}。请选择下载下来的 ZIP；如果它就是 ZIP，可能没有下载完整"))
+        raise ValueError(L(f"Not a chat export: {path.name}. Choose the ZIP file you downloaded. If it is a ZIP, the download may be incomplete", f"这不是聊天导出文件：{path.name}。请选择下载下来的 ZIP；如果它就是 ZIP，可能没有下载完整"))
 
 
 def utc(stamp):
@@ -1395,7 +1436,7 @@ def archive_bytes(stream, source, catalogue, latest=True):
 def saved_messages(row):
     """IDs of the messages in the saved version of an imported chat."""
     data = b"".join(object_bytes(VAULT / "raw/objects", key) for key in row["chunks"])
-    return {r["id"] for r in map(json.loads, data.splitlines()) if r["type"] == "chatgpt-message"}
+    return {r["id"] for r in map(json.loads, data.splitlines()) if r["type"] in ("chatgpt-message", "claude-message")}
 
 
 def chat_rows(opened, size):
@@ -1446,8 +1487,6 @@ def chat_rows(opened, size):
                     continue
                 pos = after
                 break
-            if isinstance(row, dict) and "chat_messages" in row:
-                raise ValueError(L("this is a Claude export, which cannot be imported yet", "这是 Claude 的导出，目前还不能导入"))
             yield row
         pos += 1
         if peek():
@@ -1458,9 +1497,50 @@ def is_chat(row):
     return isinstance(row, dict) and isinstance(row.get("mapping"), dict)
 
 
+# Claude's official data export. A chat is a list of messages; editing a question or asking
+# for another answer leaves several messages with the same parent.
+def is_claude_chat(row):
+    return isinstance(row, dict) and isinstance(row.get("chat_messages"), list)
+
+
+def claude_time(chat):
+    times = [chat.get("updated_at"), chat.get("created_at"), *(m.get("created_at") for m in chat["chat_messages"] if isinstance(m, dict))]
+    return max(utc(x) for x in times)
+
+
+def claude_account(uuid):
+    return "account-" + digest(str(uuid))[:10] if uuid else ""
+
+
+def claude_lines(chat, cid):
+    """One JSON line for the chat, then each message, followed by its reasoning, tool use and attached text."""
+    messages = [m for m in chat["chat_messages"] if isinstance(m, dict)]
+    ids = [str(m.get("uuid") or i) for i, m in enumerate(messages)]
+    at_id = {k: i for i, k in enumerate(ids)}
+    order = sorted(range(len(messages)), key=lambda i: utc(messages[i].get("created_at")))  # stable: equal times keep the export's order
+    shown = set(range(len(messages)))
+    if order and all(m.get("parent_message_uuid") for m in messages):
+        # The export does not say which branch is shown; the one holding the newest message is.
+        shown, at = set(), order[-1]
+        while at is not None and at not in shown:
+            shown.add(at)
+            at = at_id.get(messages[at].get("parent_message_uuid"))
+    rows = [{"type": "claude-chat", "id": cid, "timestamp": utc(chat.get("created_at")), "chat": {k: v for k, v in chat.items() if k != "chat_messages"}}]
+    for i in order:
+        m = messages[i]
+        base = {"id": ids[i], "timestamp": utc(m.get("created_at")), "current": i in shown}
+        rows.append({"type": "claude-message", **base, "message": m})
+        small = {"sender": m.get("sender"), "content": m.get("content"), "attachments": m.get("attachments")}
+        rows += [{"type": "claude-part", **base, "block": n, "message": {**small, "attachments": None, "content": [None] * n + [b]}}
+                 for n, b in enumerate(m.get("content") or []) if isinstance(b, dict) and b.get("type") in {"thinking", "tool_use", "tool_result"}]
+        rows += [{"type": "claude-part", **base, "attachment": n, "message": {"sender": m.get("sender"), "attachments": [None] * n + [f]}}
+                 for n, f in enumerate(m.get("attachments") or []) if isinstance(f, dict) and f.get("extracted_content")]
+    return "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows).encode("ascii")
+
+
 def look_at_export(path):
     """Read an export without saving anything: what it holds, and what is wrong with it."""
-    found = {"path": path, "chats": 0, "read": [], "names": set(), "listed": set(), "account": "", "newest": "", "part": False, "left_out": [], "problems": [], "unsearchable": []}
+    found = {"path": path, "kind": "", "chats": 0, "read": [], "names": set(), "listed": set(), "account": "", "newest": "", "part": False, "left_out": [], "problems": [], "unsearchable": []}
     with export_members(path) as members:
         for name, size, opened in members:
             base = Path(name).name
@@ -1469,19 +1549,27 @@ def look_at_export(path):
                 try:
                     count, newest = 0, found["newest"]
                     for row in chat_rows(opened, size):
-                        if is_chat(row):
-                            count += 1
-                            newest = max(newest, chat_time(row))
+                        kind = "chatgpt" if is_chat(row) else "claude" if is_claude_chat(row) else ""
+                        if not kind:
+                            continue
+                        if found["kind"] not in ("", kind):
+                            raise ValueError(L("ChatGPT and Claude chats are mixed", "ChatGPT 和 Claude 的聊天混在一起了"))
+                        found["kind"] = kind
+                        count += 1
+                        newest = max(newest, chat_time(row) if kind == "chatgpt" else claude_time(row))
                     found["chats"] += count
                     found["newest"] = newest
                     found["read"].append(name)
                 except Exception as e:
                     found["problems"].append(L(f"{name}: cannot be read ({type(e).__name__}: {e})", f"{name}：读不了（{type(e).__name__}: {e}）"))
-            elif base in {"user.json", "export_manifest.json", "group_chats.json"} and size < 10**8:
+            elif base in {"user.json", "users.json", "export_manifest.json", "group_chats.json"} and size < 10**8:
                 with contextlib.suppress(Exception), opened() as f:
                     data = json.load(f)
                     if base == "user.json":
                         found["account"] = "account-" + digest(str(data["id"]))[:10]
+                    elif base == "users.json":  # Claude's export
+                        if len(data) == 1:
+                            found["account"] = claude_account(data[0]["uuid"])
                     elif base == "export_manifest.json":
                         found["part"] = True
                         found["listed"] = set(re.findall(r"(?<![\w-])conversations-\d+\.json", json.dumps(data)))
@@ -1509,10 +1597,10 @@ def inspect_exports(paths, catalogue):
         exports.append(look_at_export(path))
     # Everything is checked before anything is saved, so a wrong file leaves no trace.
     problems = [p for e in exports for p in e["problems"]]
-    earlier = any(r["tool"] == "chatgpt" and r["kind"] == "conversation" for r in catalogue.values())
+    earlier = any(r["tool"] in ("chatgpt", "claude") and r["kind"] == "conversation" for r in catalogue.values())
     for e in exports:
         if not e["chats"] and (e["names"] or not e["part"] or not (earlier or any(x["chats"] for x in exports))):
-            raise ValueError(L(f"No ChatGPT chats could be read from {e['path'].name}. Nothing was imported. Choose the ZIP file from ChatGPT's data export; if it came as several ZIP files, choose them all together", f"{e['path'].name} 里没有读到 ChatGPT 聊天，没有导入任何内容。请选择 ChatGPT 官方导出的 ZIP；如果下载到好几个 ZIP，请一起选中") + "".join("\n- " + p for p in e["problems"]))
+            raise ValueError(L(f"No ChatGPT or Claude chats could be read from {e['path'].name}. Nothing was imported. Choose the ZIP file from the official data export; if it came as several ZIP files, choose them all together", f"{e['path'].name} 里没有读到 ChatGPT 或 Claude 聊天，没有导入任何内容。请选择官方导出的 ZIP；如果下载到好几个 ZIP，请一起选中") + "".join("\n- " + p for p in e["problems"]))
     # Never let a part from a different account or batch fill a gap.
     batches = {}
     for e in exports:
@@ -1520,6 +1608,8 @@ def inspect_exports(paths, catalogue):
         group = re.sub(r"(?i)-part-?\d+(?=\.zip$|$)", "", name.name)
         batches.setdefault((name.parent, group), []).append(e)
     for batch in batches.values():
+        if len({e["kind"] for e in batch if e["kind"]}) > 1:
+            raise ValueError(L("Import ChatGPT and Claude exports separately.", "请把 ChatGPT 和 Claude 的导出分开导入。"))
         if len({e["account"] for e in batch if e["account"]}) > 1:
             raise ValueError(L("Choose one account per export batch.", "请按账号分批选择导出文件。"))
         names = set().union(*(e["names"] for e in batch))
@@ -1564,9 +1654,16 @@ def import_chats(paths):
     catalogue_path = VAULT / "raw/catalogue.json"
     catalogue = read_json(catalogue_path, {})
     exports, problems = inspect_exports(paths, catalogue)
-    known = {r["account_label"] for r in catalogue.values() if r.get("account_label", "unknown") != "unknown"}
-    given = {e["account"] for e in exports} - {""}
-    usual = given.pop() if len(given) == 1 else known.pop() if not given and len(known) == 1 else "unknown"
+    kinds = {e["kind"] for e in exports} - {""}
+    # An export part without chats belongs to the kind imported beside it, or before it.
+    main = kinds.pop() if len(kinds) == 1 else next((r["tool"] for r in catalogue.values() if r["tool"] in ("chatgpt", "claude")), "chatgpt")
+    for e in exports:
+        e["kind"] = e["kind"] or main
+    usual = {}
+    for kind in {e["kind"] for e in exports}:
+        known = {r["account_label"] for r in catalogue.values() if r["tool"] == kind and r.get("account_label", "unknown") != "unknown"}
+        given = {e["account"] for e in exports if e["kind"] == kind} - {""}
+        usual[kind] = given.pop() if len(given) == 1 else known.pop() if not given and len(known) == 1 else "unknown"
     (VAULT / "raw/objects").mkdir(parents=True, exist_ok=True)
     (VAULT / ".tmp").mkdir(exist_ok=True)
     atomic(VAULT / UNFINISHED, now())
@@ -1579,12 +1676,13 @@ def import_chats(paths):
 
     # Oldest export first, so that the newest one is what stays current.
     for export in sorted(exports, key=lambda e: e["newest"]):
-        account = export["account"] or usual
+        kind = export["kind"]
+        account = export["account"] or usual[kind]
         with export_members(export["path"]) as members:
             for name, size, opened in members:
                 if name in export["left_out"] or name.startswith("__MACOSX/") or Path(name).name == ".DS_Store":
                     continue
-                source = {"id": digest(f"chatgpt-export\0{account}\0{name}")[:24], "tool": "chatgpt", "root": "chatgpt-export/" + account, "relative_path": name, "kind": "file", "chat_updated": export["newest"]}
+                source = {"id": digest(f"{kind}-export\0{account}\0{name}")[:24], "tool": kind, "root": kind + "-export/" + account, "relative_path": name, "kind": "file", "chat_updated": export["newest"]}
                 try:
                     with opened() as f:
                         archive_bytes(f, source, catalogue, export["newest"] >= catalogue.get(source["id"], {}).get("chat_updated", ""))
@@ -1594,32 +1692,39 @@ def import_chats(paths):
                     continue
                 print(L(f"Reading {name}…", f"正在读取 {name}……"), file=sys.stderr, flush=True)
                 for number, chat in enumerate(chat_rows(opened, size), 1):  # one part at a time, to spare memory
-                    if chat == {}:
+                    if chat == {} or is_claude_chat(chat) and not chat["chat_messages"]:
                         blank += 1
                         continue
-                    title = str(chat.get("title") or "") if isinstance(chat, dict) else ""
+                    title = str(chat.get("title") or chat.get("name") or "") if isinstance(chat, dict) else ""
                     try:
-                        cid = str(chat.get("conversation_id") or chat.get("id") or "") if isinstance(chat, dict) else ""
-                        if not cid or not is_chat(chat):
+                        claude = kind == "claude"
+                        cid = str(chat.get("uuid" if claude else "conversation_id") or chat.get("id") or "") if isinstance(chat, dict) else ""
+                        if not cid or not (is_claude_chat(chat) if claude else is_chat(chat)):
                             raise ValueError(L("it has no ID or no messages", "没有编号或没有消息"))
-                        sid = digest("chatgpt\0" + cid)[:24]
-                        data, changed, old = chatgpt_lines(chat, cid), chat_time(chat), catalogue.get(sid)
-                        newest = not old or changed > old["chat_updated"] or changed == old["chat_updated"] and (digest(data) == old["sha256"] or not saved_messages(old) > set(chat["mapping"]))
-                        label = export["account"] or (old or {}).get("account_label", usual)
-                        source = {"id": sid, "tool": "chatgpt", "root": "chatgpt", "relative_path": "chatgpt/" + re.sub(r"[^\w-]", "_", cid)[:100] + ".jsonl", "kind": "conversation", "chat_updated": changed, "account_label": label}
+                        sid = digest(kind + "\0" + cid)[:24]
+                        data = claude_lines(chat, cid) if claude else chatgpt_lines(chat, cid)
+                        changed, old = claude_time(chat) if claude else chat_time(chat), catalogue.get(sid)
+                        ids = {str(m.get("uuid")) for m in chat["chat_messages"] if isinstance(m, dict)} if claude else set(chat["mapping"])
+                        newest = not old or changed > old["chat_updated"] or changed == old["chat_updated"] and (digest(data) == old["sha256"] or not saved_messages(old) > ids)
+                        own = claude_account((chat.get("account") or {}).get("uuid")) if claude else ""
+                        label = export["account"] or own or (old or {}).get("account_label", usual[kind])
+                        source = {"id": sid, "tool": kind, "root": kind, "relative_path": kind + "/" + re.sub(r"[^\w-]", "_", cid)[:100] + ".jsonl", "kind": "conversation", "chat_updated": changed, "account_label": label}
                         fresh = archive_bytes(io.BytesIO(data), source, catalogue, newest)
                         result = "new" if not old else "same" if not fresh else "updated" if newest else "older"
                         if state.get(sid) not in {"new", "updated"}:
                             state[sid] = result
-                        wanted.update(x for n in chat["mapping"].values() if isinstance(n, dict) and isinstance(n.get("message"), dict) for x in attached(n["message"]))
-                        days += [d for d in [utc(chat.get("create_time"))] if d]
+                        if claude:  # the export names uploaded files but does not contain them
+                            wanted.update(str(f.get("file_uuid") or f.get("file_name")) for m in chat["chat_messages"] if isinstance(m, dict) for f in m.get("files") or [] if isinstance(f, dict))
+                        else:
+                            wanted.update(x for n in chat["mapping"].values() if isinstance(n, dict) and isinstance(n.get("message"), dict) for x in attached(n["message"]))
+                        days += [d for d in [utc(chat.get("created_at" if claude else "create_time"))] if d]
                     except Exception as e:
                         failed(e, L(f'{name}, chat {number} "{masked(title)[:40]}"', f"{name} 第 {number} 个聊天“{masked(title)[:40]}”"))
         write_json(catalogue_path, catalogue)
     print(L("Making the chats searchable…", "正在整理，让聊天能被搜到……"), file=sys.stderr, flush=True)
     collected = collect(auto_backup=False)
     with contextlib.closing(db()) as conn:
-        indexed = {r[0]: r[1:] for r in conn.execute("SELECT id,raw_sha,messages FROM sessions WHERE tool='chatgpt'")}
+        indexed = {r[0]: r[1:] for r in conn.execute("SELECT id,raw_sha,messages FROM sessions WHERE tool IN ('chatgpt','claude')")}
     lost = [catalogue[sid]["relative_path"] for sid in state if indexed.get(sid, ("",))[0] != catalogue[sid]["sha256"]]
     problems += [L(f"{x}: saved, but its newest version is not searchable", f"{x}：原文已存，但最新内容搜不到") for x in lost]
     have = {x for row in catalogue.values() if row["tool"] == "chatgpt" and row["kind"] == "file" for x in ATTACHED.findall(row["relative_path"])}
@@ -1969,7 +2074,7 @@ def load_groups():
 NOTE_DATES = "index/note-dates.json"  # when each summarized chat really took place, read from the archived chat; made again on every index
 WRITTEN_DAY = re.compile(r"(?<!\d)(20\d\d)\s*[-/.年]\s*(1[0-2]|0?[1-9])(?!\d)(?:\s*[-/.月]\s*(3[01]|[12]\d|0?[1-9])(?!\d))?")
 LOCAL_AGENTS = {"codex": "codex", "claude code": "claude-code"}  # they see the date and time of what they do
-WEB_CHATS = ["chatgpt", "desktop-snapshot"]
+WEB_CHATS = ["chatgpt", "claude", "desktop-snapshot"]
 # A document, file or note as the thing to be summarized is a matter of its own as well.
 # Whole messages only: "write a dialogue for me" is a matter of its own, "summarize this dialogue" is not.
 _POLITE = r"(?:谢谢你?|多谢|感谢|辛苦了?|好的?|可以|行|嗯|请|麻烦你?|你|再|现在|那|能不能|能否|帮我|给我|替我|直接|thanks|thank you|ok|okay|great|please|can you|could you|now|then|just|\W)*"
@@ -3228,7 +3333,7 @@ def matches(text, terms):
 
 def folder_of(session):
     """Imported chats have no folder; the tool's name says nothing about what a chat is about."""
-    return "" if session["tool"] == "chatgpt" else session["project"]
+    return "" if session["tool"] in ("chatgpt", "claude") else session["project"]
 
 
 FILLER = re.compile(r"(请?继续(下一[组个步])?|好的?|可以|是的?|嗯|ok|yes|continue|go on|\[Request interrupted.*\])[。.!！\s]*", re.I)
@@ -3434,7 +3539,7 @@ def clean_plan():
         for when, p, rev in sorted(items, key=lambda x: x[0], reverse=True):
             days = (current - when).total_seconds() / 86400
             bucket = when.strftime("%Y-%m-%d") if days <= 30 else when.strftime("%Y-%m")
-            protected = latest is None or rev["tool"] == "chatgpt" or rev["sha256"] == latest["sha256"] or rev["sha256"] in cited or days <= 2 or bucket not in seen
+            protected = latest is None or rev["tool"] in ("chatgpt", "claude") or rev["sha256"] == latest["sha256"] or rev["sha256"] in cited or days <= 2 or bucket not in seen
             seen.add(bucket)
             if not protected and rev["kind"] == "conversation":
                 protected = not contained_in(rev, latest, store)
@@ -3660,7 +3765,7 @@ def english_names(also=(), apply=False):
         english = {p.read_text(encoding="utf-8").split()[-1]: "launchers/" + p.name for p in (Path(__file__).resolve().parents[1] / "launchers").glob("*.command")}
         listed = [f"  {earlier_path(old)}  ->  {new}" for old, new in pairs] + [f"  {older_launcher(x)[0].relative_to(VAULT)}  ->  {english.get(x, 'launchers/')}" for x in launchers]
         return L("These names would change:", "这些名字会改：") + "\n" + "\n".join(listed) + "\n\n" + L("Topic names, titles and everything written in the files stay as they are; only paths that point to the renamed files are corrected. Nothing has been changed yet. To rename, add --apply; --undo brings the old names back.", "主题名、标题和文件里写的内容都不变，只更正指向这些文件的路径。现在还没有改动。要改名请加 --apply；之后可以用 --undo 改回来。")
-    chosen, before = language(), read_json(VAULT / RENAMES, {})
+    before = read_json(VAULT / RENAMES, {})
     with notes_lock(), notes_lock("copies"):
         # Recorded first, so that an interrupted run can be undone as well.
         write_json(VAULT / RENAMES, {"at": now(), "renamed": [*before.get("renamed", []), *pairs], "launchers": [*before.get("launchers", []), *launchers]})
@@ -3669,9 +3774,6 @@ def english_names(also=(), apply=False):
         except OSError:
             write_json(VAULT / RENAMES, before) if before else (VAULT / RENAMES).unlink()
             raise
-        cfg = config()
-        if cfg and cfg.get("language") != chosen:  # until now it could follow from the folder's name
-            write_json(VAULT / "config/config.json", {**cfg, "language": chosen})
         for x in launchers:
             older_launcher(x)[0].unlink()
         if (tools := older_launcher("collect")[0].parent).is_dir():
@@ -3779,7 +3881,7 @@ def main():
     p.add_argument("query", nargs="?")
     p.add_argument("--limit", type=int, default=20)
     p.add_argument("--json", action="store_true")
-    p = sub.add_parser("import-chats", help=L("import chats from ChatGPT's official data export", "导入 ChatGPT 官方导出的完整聊天"))
+    p = sub.add_parser("import-chats", help=L("import chats from ChatGPT's or Claude's official data export", "导入 ChatGPT 或 Claude 官方导出的完整聊天"))
     p.add_argument("files", nargs="+", help=L("the downloaded ZIP files, or the unpacked folder", "下载的 ZIP（可以多个），或解压后的文件夹"))
     sub.add_parser("import-thread", help=L("Save visible text from desktop read_thread JSON on stdin", "从标准输入接收桌面会话 JSON，保存可见文本快照"))
     p = sub.add_parser("check-export", help=L("Check exported chats without importing them", "只检查导出聊天，不导入"))

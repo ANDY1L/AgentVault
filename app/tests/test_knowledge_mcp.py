@@ -28,7 +28,7 @@ class KnowledgeServer(unittest.TestCase):
             "knowledge/topics/历史版本/旧.md": "旧版机密",
             "knowledge/草稿/关于我.md": "草稿机密",
             "knowledge/manual/设置.md": "手册机密",
-            "config/config.json": "{\"x\": \"配置机密\"}",
+            "config/config.json": "{\"x\": \"配置机密\", \"language\": \"zh\"}",
             "transcripts/codex/a.md": "聊天机密",
         }.items():
             p = self.vault / name

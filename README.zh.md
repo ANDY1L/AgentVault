@@ -40,7 +40,7 @@
 
 ## 切换语言
 
-在网页界面点 **English / 中文** 按钮，双击 **Switch language.command**，或运行 `python3 app/agentvault.py language zh`（或 `en`）。
+默认显示英文，选择中文后才显示中文。在网页界面点 **English / 中文** 按钮，双击 **Switch language.command**，或运行 `python3 app/agentvault.py language zh`（或 `en`）。
 
 - 会改变：提示文字、自动生成的页面、总结提示词，以及两个工具全局指令里的那段说明。
 - 不会改变：聊天、总结、主题页的内容，以及文件夹的名字。中文和英文的总结、主题页都能读取。
@@ -94,7 +94,7 @@ python3 app/agentvault.py english-names --undo   # 改回来
 - **选题**：从你的记录里提炼的、值得想一想的问题。有空时挑一个，或让它随便给一个；每个都附上你当时的原话和几个入手的小问题。选中的会留在首页，想完可以标“想过了”。选题由 AI 写在 `knowledge/manual/thinking-topics.json`，不会自动更新；点“复制请求”交给 Codex 或 Claude Code，就会从新的记录里再找。
 - **我的想法**：随手记，或针对某个问题写。可以修改、删除（30 天内能恢复），也能给问题标上“想清楚了”、收藏常看的事。
 - **记忆连到事情**：关联图和每件事的页面里，会显示“关于我”中相关的记忆；空心点和虚线表示还没确认。AI 用 `app/memory_links.py suggest` 只能提议，由你在“关于我”里点“对”或“去掉”。关联只存在本机的 `knowledge/private/links.json`，不给 Gemini、Muse，也不会随“复制给 AI”或导出带出去。
-- **时间线、关联图、旧话重现**：按月回看；看哪些事有共同的关键词；首页每天出现一句你以前说过的话，并写明当时的情况。这些话和背景由 AI 挑选整理，存在 `knowledge/manual/old-words.json`。
+- **时间线、关联图、旧话重现**：时间线先看每个月的疏密，点进某月看每一天，再点进某天看当时说了什么，并能跳到原聊天；从邮件、录音等整理出的事放在只留本机的 `knowledge/private/timeline/`，也会出现在时间线里，可按来源开关；看哪些事有共同的关键词；首页每天出现一句你以前说过的话，并写明当时的情况。这些话和背景由 AI 挑选整理，存在 `knowledge/manual/old-words.json`。
 - **快速搜索**：按 ⌘K。按 ? 可以看全部快捷键。
 - **带走**：复制给 AI、导出 Markdown，或打印成 PDF，都会带上你后来写的想法。
 - **原始资料**：主题页、对话总结、聊天原文和规则。也能粘贴存入新总结。
@@ -131,7 +131,7 @@ python3 app/agentvault.py english-names --undo   # 改回来
 python3 app/agentvault.py check-export export.zip
 python3 app/agentvault.py import-thread < thread-pages.json
 ```
-- **对话日期来自原聊天**。网页 AI 看不到消息的发送时间，常把总结当天写成对话日期。存入总结后，程序会在本机存档里找到写出这份总结的原聊天，用你在请求总结之前发消息的日子排时间线、目录和 `resume`。总结原文不改，结果放在 `index/note-dates.json`。原聊天或更完整的版本晚些才同步或导入的，下次采集时自动补上或更正。网页 AI 写的日期如果离存入不到三天，会标成“日期待核对”。还对不上的单独列在时间线顶部，不会冒充当天。Gemini、Claude 网页版等取不到原聊天的，可在总结文件的“对话日期”里写上日期，后面加“（已确认）”。
+- **对话日期来自原聊天**。网页 AI 看不到消息的发送时间，常把总结当天写成对话日期。存入总结后，程序会在本机存档里找到写出这份总结的原聊天，用你在请求总结之前发消息的日子排时间线、目录和 `resume`。总结原文不改，结果放在 `index/note-dates.json`。原聊天或更完整的版本晚些才同步或导入的，下次采集时自动补上或更正。网页 AI 写的日期如果离存入不到三天，会标成“日期待核对”。还对不上的，以及只有 AI 写过、没核对过的日期，单独列在“日期待确认”里，不进时间线，不会冒充当天。Gemini 网页版等取不到原聊天的（Claude 的聊天可以用官方数据导出补上），可在总结文件的“对话日期”里写上日期，后面加“（已确认）”。
 - **检查找得准不准**：把你平时的叫法写进 `config/search-cases.json`（只留在本机），再运行 `python3 app/agentvault.py check-search`，它会告诉你哪几个叫法找错了。
 - 显示的时间都是这台电脑的本地时间；聊天原文里的时间保持原样，是 UTC。
 - 网页版 AI 读不到本机文件，仍用 **3 Copy summaries for another AI.command**，取出的内容包含主题页。
