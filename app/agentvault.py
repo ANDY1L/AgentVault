@@ -1691,7 +1691,7 @@ def import_chats(paths):
                     continue
                 print(L(f"Reading {name}…", f"正在读取 {name}……"), file=sys.stderr, flush=True)
                 for number, chat in enumerate(chat_rows(opened, size), 1):  # one part at a time, to spare memory
-                    if chat == {}:
+                    if chat == {} or is_claude_chat(chat) and not chat["chat_messages"]:
                         blank += 1
                         continue
                     title = str(chat.get("title") or chat.get("name") or "") if isinstance(chat, dict) else ""

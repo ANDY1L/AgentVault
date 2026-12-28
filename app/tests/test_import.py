@@ -90,6 +90,11 @@ class ClaudeImport(unittest.TestCase):
         self.assertEqual(r["older"], 1)
         self.assertIn("thanks", [x[0] for x in self.rows("SELECT body FROM messages")])
 
+    def test_a_chat_without_messages_is_counted_but_not_listed(self):
+        r = av.import_chats([self.export([claude(), {**claude("k2"), "chat_messages": []}])])
+        self.assertEqual((r["chats"], r["without_text"], r["problems"]), (1, 1, []))
+        self.assertEqual(self.rows("SELECT count(*) FROM sessions WHERE tool='claude'")[0][0], 1)
+
     def test_originals_are_kept_byte_for_byte(self):
         path = self.export([claude()], projects__json="[]")
         av.import_chats([path])
