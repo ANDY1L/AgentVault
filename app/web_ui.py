@@ -32,6 +32,10 @@ memory = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(memory)
 profile = memory.me
 profile.av = av  # one vault and one language for all
+spec = importlib.util.spec_from_file_location("people", Path(__file__).resolve().with_name("people.py"))
+people = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(people)
+people.me = profile
 
 PAGE = Path(__file__).resolve().with_name("web_ui.html")
 PORT = 8737
@@ -377,23 +381,12 @@ def keywords(m):
     return list(reversed(unique.values()))
 
 
-MINE = "knowledge/manual/my-thoughts.json"  # what the user writes on the page; the .md next to it is a copy that agents can read
+MINE, mine = av.MINE, av.own_words  # what the user writes on the page
 THOUGHT_LIMIT = 20000
 UNDO_DAYS = 30
 WORDS = "knowledge/manual/old-words.json"  # the user's own words worth meeting again, each with the situation it was said in, written by an AI
 IDEAS = "knowledge/manual/thinking-topics.json"  # topics worth thinking about, drawn from the records by an AI; what the user does with them is kept in MINE
 writing = threading.Lock()
-
-
-def mine():
-    # A damaged file raises ValueError here, so it is reported and never written over.
-    try:
-        saved = av.read_json(av.VAULT / MINE, {})
-    except ValueError:
-        saved = None
-    if not isinstance(saved, dict):
-        raise ValueError(L(f"The file with your thoughts is damaged, so nothing was changed: {MINE}", f"存放想法的文件损坏了，没有改动它：{MINE}"))
-    return {"thoughts": [], "removed": [], "stars": [], "settled": [], "picked": None, "finished": [], **saved}
 
 
 def ideas():
@@ -437,17 +430,6 @@ Then tell me briefly which topics are new and which you removed.""", f"""请帮�
 6. 顺便补充 {av.VAULT / WORDS}，保持原来的格式和已有内容：挑几句隔几个月再看仍有意思的我的原话，不要挑给 AI 下的指令。background 用两三句话写清当时在做什么、在回应什么、后来怎样，只根据记录写。写完把它的 updated 改成现在。
 
 最后简短告诉我新增了哪些、删了哪些。""")}
-
-
-def thoughts_page(data):
-    lines = [L("# My thoughts", "# 我的想法"), "", L("Written by the user on the web page. This file is generated; edit the thoughts there.", "用户自己在网页上写的。本文件自动生成，请在网页里修改。"), ""]
-    for t in data["thoughts"]:
-        lines += [f"## {t['at']} · {t['matter'] or L('No matter', '没有归到哪件事')}", "", *([L("Question: ", "问题：") + " ".join(t["question"].split()), ""] if t["question"] else []), t["text"], ""]
-    if data["settled"]:
-        lines += [L("# Settled questions", "# 已经想清楚的问题"), "", *(f"- {x['at'][:10]} · {x['matter']} · " + " ".join(x["text"].split()) for x in data["settled"]), ""]
-    if data["finished"]:
-        lines += [L("# Topics I have thought through", "# 想过的选题"), "", *(f"- {x['at'][:10]} · {x['title']}" for x in data["finished"]), ""]
-    return "\n".join(lines)
 
 
 def field(asked, name, limit=THOUGHT_LIMIT):
@@ -498,7 +480,7 @@ def change(asked):
         elif action in ("settle", "reopen") and matter and text:
             data["settled"] = [x for x in data["settled"] if (x["matter"], x["text"]) != (matter, text)]
             if action == "settle":
-                data["settled"].insert(0, {"matter": matter, "text": text, "at": stamp})
+                data["settled"].insert(0, {"matter": matter, "text": text, "at": stamp, **({"dismissed": True} if asked.get("dismissed") is True else {})})
         elif action == "pick" and topic:
             data["picked"] = {"id": topic, "at": stamp}
         elif action == "unpick":
@@ -514,7 +496,7 @@ def change(asked):
         data["removed"] = [t for t in data["removed"] if t["removed"] > (now - dt.timedelta(days=UNDO_DAYS)).strftime("%Y-%m-%d %H:%M")]
         path = av.VAULT / MINE
         av.write_json(path, data)
-        av.atomic(path.with_suffix(".md"), thoughts_page(data))
+        av.atomic(path.with_suffix(".md"), av.thoughts_page(data))
     return {"id": id}
 
 
@@ -578,17 +560,9 @@ def export(name):
     m = next((m for m in matters() if m["name"] == name), None)
     if not m:
         raise LookupError(L("Nothing is saved under this name. It may have been renamed.", "没有找到这件事，可能已经改名。"))
-    pieces = [f"# {name}", matter_item(m)["summary"], *([m["page"]["body"]] if m["page"] else []), about_me(name)]
+    pieces = [f"# {name}", matter_item(m)["summary"], *([m["page"]["body"]] if m["page"] else []), av.own_on(name)]
     pieces += [f"# {day(n)} · {n['title']}\n\n{n['body']}" for n in sorted(m["notes"], key=by_day)]
     return {"text": "\n\n".join(x for x in pieces if x) + "\n"}
-
-
-def about_me(name):
-    """What the user wrote on this matter, to go with anything copied or exported."""
-    own = mine()
-    lines = [f"- {t['at']}" + (L(" (on the question: ", "（关于问题：") + " ".join(t["question"].split()) + L(")", "）") if t["question"] else "") + "\n\n" + "\n".join("  " + x for x in t["text"].splitlines()) for t in own["thoughts"] if t["matter"] == name]
-    done = [f"- {x['at'][:10]} · " + " ".join(x["text"].split()) for x in own["settled"] if x["matter"] == name]
-    return "\n\n".join(([L("## Thoughts I added later", "## 我后来补充的想法"), *lines] if lines else []) + ([L("## Questions I have settled", "## 我已经想清楚的问题"), "\n".join(done)] if done else []))
 
 
 def matter(name):
@@ -643,12 +617,53 @@ def keyword(q):
 
 def bundle(topic):
     text, _, skipped = av.recall_notes(topic)
-    if added := about_me(topic):
+    if added := av.own_on(topic):
         text += "\n\n==========\n\n" + added + "\n"
     return {"text": text, "skipped": skipped}
 
 
-GET = {"about": profile.page, "about-original": profile.original, "links": memory.page, "overview": overview, "knowledge": knowledge, "timeline": timeline, "day": timeline_day, "life": life, "record": life_record, "matter": matter, "keyword": keyword, "quotes": quotes, "ideas": ideas, "ideas-prompt": ideas_prompt, "export": export, "doc": document, "chats": chats, "chat": chat, "message": whole_message, "search-docs": search_docs, "search-chats": search_chats, "prompt": lambda: {"text": av.note_prompt()}, "bundle": bundle}
+def waiting():
+    """What only the user can decide, for the first page. Facts and links themselves come from "about" and "links"."""
+    status, own = av.read_json(av.VAULT / "index/status.json", {}), mine()
+    settled = {(x["matter"], x["text"]) for x in own["settled"]}
+    conflicts = [{"matter": t["name"], "kind": "conflict", "text": x} for t in av.load_topics() for x in points(av.topic_section(t["body"], "说法冲突")) if (t["name"], av.masked(x).strip()) not in settled]
+    result, damaged = {"facts": 0, "links": 0, "people": 0}, []
+    try:
+        entries = profile.load()["entries"]
+        sure = {e["id"] for e in entries if e["confirmed"]}
+        result["facts"] = len(entries) - len(sure)
+        result["links"] = len({x["entry"] for x in memory.load() if x["state"] == "suggested" and x["entry"] in sure})
+    except ValueError as e:
+        damaged.append(str(e))
+    try:
+        result["people"] = sum(x["state"] == "suggested" for x in people.load())
+    except ValueError as e:
+        damaged.append(str(e))
+    dates = len(life()["pending"]) + sum(not n["date"]["day"] or n["date"]["basis"] == "written" for n in av.load_notes())
+    return {**result, "conflicts": conflicts, "dates": dates, "problems": [*filter(None, [warning(status)]), *status.get("notices", []), *av.phone_refused(), *damaged], "folder": av.TOPICS}
+
+
+def meaning(q):
+    """What may be meant although the words differ."""
+    near = av.by_meaning(q)
+    kinds = {"topic": "主题页/", "note": "总结/"}
+
+    def work(conn):
+        found = []
+        for x in near["chats"]:
+            if s := conn.execute("SELECT * FROM sessions WHERE id=?", (x["id"],)).fetchone():
+                found.append({"id": x["id"], "seq": x["seq"], "title": av.readable_title(conn, s), "tool": s["tool"], "time": av.local(s["updated"]), "text": x["text"]})
+        return found
+    return {"ready": near["ready"], "matters": [{"name": x["name"], "doc": kinds[x["kind"]] + x["file"], "text": x["text"]} for x in near["matters"]], "chats": with_index(work, []) if near["chats"] else []}
+
+
+def phone():
+    """Whether notes from the phone are on, and what came last."""
+    sent = [t for t in mine()["thoughts"] if t.get("from") == "phone"]
+    return {"on": bool(av.config().get("phone_notes")), "possible": av.phone_folders()[0].parent.is_dir(), "folder": av.PHONE, "count": len(sent), "last": sent[0]["at"] if sent else "", "minutes": max(1, round(int(av.config().get("collect_interval_seconds", 7200)) / 60))}
+
+
+GET = {"people": people.page, "phone": phone, "meaning": meaning, "waiting": waiting, "about": profile.page, "about-original": profile.original, "links": memory.page, "overview": overview, "knowledge": knowledge, "timeline": timeline, "day": timeline_day, "life": life, "record": life_record, "matter": matter, "keyword": keyword, "quotes": quotes, "ideas": ideas, "ideas-prompt": ideas_prompt, "export": export, "doc": document, "chats": chats, "chat": chat, "message": whole_message, "search-docs": search_docs, "search-chats": search_chats, "prompt": lambda: {"text": av.note_prompt()}, "bundle": bundle}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -712,7 +727,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.data({"error": L("Access denied.", "拒绝访问。")}, 403)
         if not self.allowed():
             return self.data({"error": L("Double-click \"Open AgentVault\" to open it again.", "请双击「Open AgentVault」重新打开。")}, 401)
-        if self.path not in ("/api/save", "/api/language", "/api/mine", "/api/about", "/api/links"):
+        if self.path not in ("/api/save", "/api/language", "/api/mine", "/api/about", "/api/links", "/api/phone", "/api/people"):
             return self.data({"error": L("There is no such page.", "没有这个页面。")}, 404)
 
         def received():
@@ -727,13 +742,18 @@ class Handler(BaseHTTPRequestHandler):
             with av.lock():
                 return {"message": av.set_language(chosen)}
 
+        def phone_switch():
+            chosen = received()["on"] is True
+            with av.lock():
+                return {"message": av.set_phone_notes(chosen)}
+
         def save():
             markdown = received()["markdown"]
             if not isinstance(markdown, str):
                 raise ValueError(L("Not saved: the content is not text.", "没有保存：内容不是文字。"))
             result = av.accept_summary(markdown)
             return {"message": result["message"], "id": "总结/" + Path(result["path"]).name}
-        self.handle_api({"/api/save": save, "/api/language": switch, "/api/mine": lambda: change(received()), "/api/about": lambda: profile.change(received()), "/api/links": lambda: memory.change(received())}[self.path])
+        self.handle_api({"/api/save": save, "/api/language": switch, "/api/phone": phone_switch, "/api/people": lambda: people.change(received()), "/api/mine": lambda: change(received()), "/api/about": lambda: profile.change(received()), "/api/links": lambda: memory.change(received())}[self.path])
 
 
 def serve(port=PORT):

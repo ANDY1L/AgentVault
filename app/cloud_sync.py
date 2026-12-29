@@ -28,7 +28,7 @@ def sid(cid):
 
 def plan(folder, limit=16):
     since = av.read_json(folder / "start.json")["since"]
-    catalogue = av.read_json(av.VAULT / "raw/catalogue.json", {})
+    catalogue = av.load_catalogue()
     waiting = {}
     for cid, stamp in av.read_json(folder / "list.json"):
         if not isinstance(cid, str) or not cid or not isinstance(stamp, (float, int)) or stamp < since:
@@ -45,10 +45,10 @@ def plan(folder, limit=16):
 def finish(folder):
     state = av.VAULT / "index/cloud-sync.json"
     catalogue_path = av.VAULT / "raw/catalogue.json"
-    catalogue = av.read_json(catalogue_path, {})
+    catalogue = av.load_catalogue()
     job = av.read_json(folder / "plan.json")
     since = av.read_json(folder / "start.json")["since"]
-    failed, saved = {}, []
+    failed, saved, other = {}, [], []
     for n, cid in enumerate(job["ids"]):
         try:
             pages = av.read_json(folder / f"{n}.json")
@@ -62,7 +62,8 @@ def finish(folder):
             failed[sid(cid)] = type(exc).__name__
     if saved:
         av.write_json(catalogue_path, catalogue)
-        av.require_collection(av.collect(auto_backup=False))
+        other = av.collect(auto_backup=False).get("errors", [])
+        av.require_indexed(av.read_json(catalogue_path), saved)
     snapshots = [r for r in catalogue.values() if r["tool"] == "desktop-snapshot"]
     summary = {"since": since, "checked_at": av.now(), "saved": len(saved),
                "failed": len(failed), "failed_ids": list(failed),
@@ -72,7 +73,8 @@ def finish(folder):
     status = av.read_json(av.VAULT / "index/status.json", {})
     if status:
         av.status_write(status)
-    return {k: v for k, v in summary.items() if k != "failed_ids"}
+    # Trouble with another source: these chats are saved, and STATUS.md has the details.
+    return {**{k: v for k, v in summary.items() if k != "failed_ids"}, **({"other_problems": len(other)} if other else {})}
 
 
 def main():
