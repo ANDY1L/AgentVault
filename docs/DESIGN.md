@@ -48,6 +48,8 @@ flowchart TD
 | `app/agentvault.py` | Collection, storage, parsing, retrieval, knowledge updates, backup, and the command line |
 | `app/knowledge_mcp.py` | MCP server over standard input/output, for apps such as Gemini |
 | `app/web_ui.py`, `app/web_ui.html` | Web page available only on this computer |
+| `app/meaning.py`, `app/meaning.swift` | Optional search by meaning, with the language model built into macOS; its index can be deleted at any time |
+| `app/people.py` | People, schools, companies and places for the map; an AI suggests, the user decides |
 | `launchers/`, `app/launch.sh` | Double-click launchers for the programs above |
 | `app/prompts/` | The summary prompt in English and Chinese |
 
@@ -131,6 +133,10 @@ Full-text search scans for substrings rather than using a tokenized index. This 
 4. Aim for about 24,000 characters in total. Chats that do not fit are listed by file location.
 
 The reader does not need to know which agent or account was used before. `check-search` tests results against the user's own phrasing, and those test cases stay on the computer.
+
+### Search by meaning
+
+Word search comes first; meaning is only a second list, marked as a guess. On 50 questions phrased differently from the pages, the right topic page was among the first three for 34 (word search: 0 of the 24 tried). Adding whole summaries lowered this to 25, because long texts drown out short pages. So topic pages are ranked by themselves, and only the beginning of a summary without a topic page is indexed. `resume` mentions such a guess only when it found nothing sure, and it is not offered to other apps.
 
 ## 7. Rules for writing shared knowledge
 
@@ -224,7 +230,6 @@ One test requires `zstd`. Installing the scheduled job and connecting to the rea
 
 None of these is decided:
 
-- Import old chats exported from web-based AIs.
 - Add a search index if the archive grows large.
 - Let `resume` make more use of what the AI said, while still showing its confidence.
 - Offer built-in backup encryption.

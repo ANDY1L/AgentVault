@@ -81,6 +81,8 @@ mark{background:var(--mark);color:inherit;border-radius:3px;padding:0 1px}
 .q .md p{margin:0}
 .q>.soft{grid-column:1}
 .q .ask{grid-column:2;grid-row:1/3;align-self:center}
+.count:not(:empty){display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:var(--warn);color:var(--panel);font-size:11px;line-height:18px;text-align:center}
+.tiles>.fact{background:var(--panel);border-radius:18px;padding:24px 28px;border:0}
 .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
 .tiles .q,.tiles .item{background:var(--panel);border-radius:18px;padding:28px}
 .tiles .q{display:flex;flex-direction:column;gap:12px}
@@ -286,6 +288,8 @@ h2.none{color:var(--soft);font-weight:400}
 .calendar i{font-size:12px;color:var(--link)}
 .month .item{padding-block:10px}
 .words-of{white-space:pre-wrap;overflow-wrap:anywhere}
+.picks{display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:18px}
+.who label{display:block;margin:0 0 12px}.who input,.who select{display:block;width:100%;margin-top:4px}
 .graph{background:var(--panel);border-radius:18px;overflow:hidden;margin-top:20px}
 .graph svg{display:block;width:100%}
 .graph line{stroke:var(--line)}
@@ -298,6 +302,7 @@ h2.none{color:var(--soft);font-weight:400}
 .graph .hub text{font-weight:600}.graph .hub circle{fill:var(--ink)}
 .graph .mem line{stroke:var(--blue);opacity:.4}.graph .mem .maybe line{stroke-dasharray:4 4}
 .graph .mem .maybe circle{fill:var(--panel);stroke:var(--blue);stroke-width:1.5}
+.graph .who circle{fill:var(--panel);stroke:var(--ink);stroke-width:2}.graph .who.maybe circle{stroke-dasharray:3 3}.graph .who text{font-size:12px}.graph line.to-who{stroke-dasharray:1 4;stroke-linecap:round}
 .graph .mem .dim line{opacity:.05}.graph .mem .on line{opacity:1;stroke-width:2}
 #why{min-height:3.2em}
 .tied{display:flex;flex-wrap:wrap;gap:4px 14px;margin:8px 0 0;font-size:15px;align-items:center}.tied .ask{padding:4px 0;font-size:14px}.tied .ask::after{content:""}
@@ -343,6 +348,7 @@ dialog label.tick input{width:20px;height:20px;accent-color:var(--blue)}
 <nav id="nav" aria-label="Main menu" data-zh-label="主导航"><div class="bar">
   <a class="name" href="#/" data-zh="我的知识库">My knowledge base</a>
   <div class="links" id="links">
+    <a href="#/todo"><span data-zh="待处理">To confirm</span> <span id="todo-n" class="count"></span></a>
     <a href="#/all" data-zh="所有事情">Everything</a>
     <a href="#/ideas" data-zh="选题">Topics</a>
     <a href="#/open" data-zh="继续想">Keep thinking</a>
@@ -507,7 +513,7 @@ function md(source, folder = ""){
   return out.join("\n");
 }
 
-const TOOL = {"claude-code": "Claude Code", codex: "Codex", chatgpt: "ChatGPT", claude: "Claude"}, tool = t => TOOL[t] || t;
+const TOOL = {"claude-code": "Claude Code", codex: "Codex", chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini"}, tool = t => TOOL[t] || t;
 const dots = (...x) => x.filter(Boolean).map(esc).join(" · ");
 const item = (href, title, line, text) => `<a class="item" href="${href}"><b>${title}</b><span class="soft">${line}</span>${text ? `<p>${text}</p>` : ""}</a>`;
 const list = (items, none) => items.length ? `<div class="list">${items.join("")}</div>` : `<p class="soft">${none}</p>`;
@@ -527,6 +533,7 @@ async function load(){
   [info, {chats: allChats}] = await Promise.all([api("overview"), api("chats"), refresh()]);
   $("#words").innerHTML = homeWords().map(wordLink).join("");
   $("#known").innerHTML = [...new Set(known.flatMap(m => [m.name, ...m.keywords]))].map(w => `<option value="${esc(w)}">`).join("");
+  refreshBadge();
   $("#collected").textContent = info.collected ? T("Last automatic save: ", "最近自动保存：") + info.collected : "";
 }
 /* Keyword pages. A matter is one thing the user keeps thinking about: its topic page plus its summaries. */
@@ -539,9 +546,9 @@ function homeWords(){
   for (let i = 0; i < 3; i++) for (const m of known) if (out.size < 18 && m.keywords[i] && m.keywords[i].length < 16) out.add(m.keywords[i]);
   return [...out];
 }
-const KIND = {open: T("Not settled", "还没想清楚"), unsure: T("Not worked out at the time", "当时没想明白"), next: T("Next step", "下一步"), undone: T("Not done yet", "还没做完")};
+const KIND = {conflict: T("Two records disagree. Which is right?", "两处说法对不上，哪个对？"), open: T("Not settled", "还没想清楚"), unsure: T("Not worked out at the time", "当时没想明白"), next: T("Next step", "下一步"), undone: T("Not done yet", "还没做完")};
 let asks = [];
-const question = (o, name, folder, link) => { asks.push({text: o.text, name}); return `<div class="q"><div class="md">${md(o.text, folder)}</div><span class="soft">${link ? `<a href="#/m/${E(name)}">${esc(name)}</a> · ` : ""}${esc(KIND[o.kind])}</span><div class="links2"><button class="ask" data-ask="${asks.length - 1}">${T("Copy for an AI", "复制给 AI")}</button><button class="ask plain" data-answer="${asks.length - 1}">${T("Write a thought", "写下想法")}</button><button class="ask plain" data-settle="${asks.length - 1}">${T("Settled", "想清楚了")}</button></div></div>`; };
+const question = (o, name, folder, link) => { const c = o.kind === "conflict"; asks.push({text: o.text, name, conflict: c}); return `<div class="q"><div class="md">${md(o.text, folder)}</div><span class="soft">${link ? `<a href="#/m/${E(name)}">${esc(name)}</a> · ` : ""}${esc(KIND[o.kind])}</span><div class="links2"><button class="ask" data-ask="${asks.length - 1}">${T("Copy for an AI", "复制给 AI")}</button><button class="ask plain" data-answer="${asks.length - 1}">${c ? T("Say which is right", "写下哪个对") : T("Write a thought", "写下想法")}</button><button class="ask plain" data-settle="${asks.length - 1}">${c ? T("Does not matter", "不用管了") : T("Settled", "想清楚了")}</button></div></div>`; };
 const FOLDER = "knowledge/topics";
 let batch = 0;
 function homeQuestions(){
@@ -573,7 +580,8 @@ function drawSaying(){
 function home(){
   asks = [];
   const stars = known.filter(m => m.starred);
-  view.innerHTML = `${info.warning ? `<p class="warn">${esc(info.warning)}</p>` : ""}${info.cloud ? `<p class="warn">${esc(info.cloud)} ${T("STATUS.md in the vault folder lists the latest ones and what to do.", "是哪些、怎么补，看知识库文件夹里的 STATUS.md。")}</p>` : ""}
+  view.innerHTML = `${info.cloud ? `<p class="warn">${esc(info.cloud)} ${T("STATUS.md in the vault folder lists the latest ones and what to do.", "是哪些、怎么补，看知识库文件夹里的 STATUS.md。")}</p>` : ""}
+  <div id="todo"></div>
   <div id="meet"></div>
   ${stars.length ? `<h2>${T("Favourites", "收藏")}</h2><div class="tiles">${stars.map(matterRow).join("")}</div>` : ""}
   ${homeIdeas()}
@@ -581,8 +589,47 @@ function home(){
   ${thoughts.length ? `<h2>${T("My latest thoughts", "刚记下的想法")}</h2>${thoughts.slice(0, 3).map(t => thoughtCard(t)).join("")}` : ""}
   <h2>${T("Recently on your mind", "最近在想的事")}</h2>${known.length ? `<div class="tiles">${known.slice(0, 6).map(matterRow).join("")}</div><p><a href="#/all">${T(`See all ${known.length}`, `查看全部 ${known.length} 件事`)} ›</a></p>` : `<p class="soft">${T("Nothing here yet. Save a summary under Sources to start.", "还没有内容。到“原始资料”里存入一份总结开始。")}</p>`}`;
   if ($("#more")) $("#more").onclick = () => { ideaBatch++; $("#is").innerHTML = someIdeas(); };
-  $("#other").onclick = () => { batch++; asks = []; $("#qs").innerHTML = homeQuestions(); };
+  $("#other").onclick = () => { batch++; $("#qs").innerHTML = homeQuestions(); };
+  homeTodo();
   if (sayings) drawSaying(); else api("quotes").then(r => { sayings = r.quotes; drawSaying(); }).catch(() => {});
+}
+/* What only the user can decide: which of two records is right, and what an AI concluded or suggested. */
+const TODO_BATCH = 12;
+let todoShown = {facts: TODO_BATCH, links: TODO_BATCH};
+const onTodo = () => /^#\/todo(\/|$)/.test(location.hash), onHome = () => /^#?\/?$/.test(location.hash);
+const todoCount = w => w.conflicts.length + w.facts + w.links + w.people;
+const badge = w => { const n = todoCount(w); $("#todo-n").textContent = n || ""; return n; };
+const refreshBadge = () => api("waiting").then(badge).catch(() => {});
+async function readFacts(){
+  const [w, about] = await Promise.all([api("waiting"), api("about").catch(() => null), readTies().catch(() => { ties = {}; })]);
+  if (about) facts = about;
+  badge(w);
+  const all = about ? about.entries : [];
+  const who = w.people ? (await api("people").catch(() => ({names: []}))).names.filter(x => !x.sure) : [];
+  return {...w, who, unsure: all.filter(e => !e.confirmed), untied: all.filter(e => e.confirmed && ties[e.id]?.links.some(x => !x.sure))};
+}
+const problems = w => w.problems.map(x => `<p class="warn">${esc(x)}</p>`).join("");
+async function homeTodo(){
+  const mine = turn, w = await readFacts().catch(e => ({failed: e.message})), box = $("#todo");
+  if (mine !== turn || !box) return;
+  if (w.failed) { box.innerHTML = `<p class="warn">${esc(w.failed)}</p>`; return; }
+  const n = todoCount(w), first = w.conflicts.slice(0, 2).map(c => question(c, c.matter, w.folder, true)), few = [...[...w.unsure, ...w.untied].map(e => factCard(e)), ...w.who.map(whoCard)].slice(0, 3 - first.length);
+  box.innerHTML = problems(w) + (n ? `<div class="head"><h2>${T(`${n} to confirm`, `${n} 件等你确认`)}</h2><a class="btn" href="#/todo">${T("See all", "全部查看")}</a></div><div class="tiles">${first.join("")}${few.join("")}</div>` : "");
+}
+async function todoPage(mine){
+  const w = await readFacts();
+  if (mine !== turn) return;
+  asks = [];
+  const section = (id, title, about, body, n) => n ? `<section class="part" id="t-${id}"><h2>${title} <span class="soft">${n}</span></h2><p class="soft">${about}</p>${body}</section>` : "";
+  const some = (kind, list) => `<div class="card">${list.slice(0, todoShown[kind]).map(factCard).join("")}</div>${list.length > todoShown[kind] ? `<p><button class="btn" data-more="${kind}">${T(`Show more (${list.length - todoShown[kind]} left)`, `再看一些（还有 ${list.length - todoShown[kind]} 条）`)}</button></p>` : ""}`;
+  view.innerHTML = `<h1>${T("To confirm", "待处理")}</h1><p class="soft">${T("Only you can decide these. There is no hurry; whatever you leave stays here, and is not treated as fact.", "这些只有你能决定。不着急，没处理的会一直留在这里，也不会被当成事实。")}</p>${problems(w)}
+  ${section("conflicts", T("Records that disagree", "说法对不上"), T("Write down which one is right. The AI updates the topic page the next time you say \"hand over\".", "写下哪个是对的，下次说“交接”时 AI 会据此改主题页。不重要就点“不用管了”。"), `<div class="tiles">${w.conflicts.map(c => question(c, c.matter, w.folder, true)).join("")}</div>`, w.conflicts.length)}
+  ${section("facts", T("What an AI concluded about you", "AI 总结的“关于我”"), T("Until you agree, other AIs are not told these.", "你点头之前，不会告诉其他 AI。"), some("facts", w.unsure), w.unsure.length)}
+  ${section("links", T("Suggested links", "AI 提议的关联"), T("You confirmed these facts. Are they about the matters named below?", "这些记忆你确认过了。它们和下面标出的事有关吗？"), some("links", w.untied), w.untied.length)}
+  ${section("who", T("People and places", "人物和地点"), T("An AI thinks these matter to you. Those you keep are drawn on the map of connections.", "AI 觉得这些和你有关。你留下的会画在关联图上。"), `<div class="card">${w.who.map(whoCard).join("")}</div>`, w.who.length)}
+  ${todoCount(w) ? "" : `<p class="soft">${T("Nothing is waiting for you.", "现在没有要你确认的。")}</p>`}
+  ${w.dates ? `<p><a href="#/dates">${T(`${w.dates} records without a certain date. Optional.`, `另有 ${w.dates} 条记录日期不确定，有空再看`)} ›</a></p>` : ""}`;
+  view.querySelectorAll("[data-more]").forEach(b => b.onclick = () => { todoShown[b.dataset.more] += TODO_BATCH; redraw(); });
 }
 /* Topics to think about, for when there is time. Choosing one keeps it on the home page until it is thought through. */
 const ideaLink = t => "#/ideas/" + E(t.id), isDone = t => ideas.finished.some(x => x.id === t.id), written = t => thoughts.filter(x => x.topic === t.id), pickedIdea = () => ideas.picked && ideas.topics.find(t => t.id === ideas.picked.id);
@@ -648,9 +695,26 @@ function ideaPage(id){
     return T(`I want to think about this: ${t.title}\n\n${t.why}\n\nWhat I said before:\n${said}\n\nQuestions to start from:\n${t.questions.map(q => "- " + q).join("\n")}\n`, `我想想一想这个问题：${t.title}\n\n${t.why}\n\n我以前说过：\n${said}\n\n可以从这些问题开始：\n${t.questions.map(q => "- " + q).join("\n")}\n`) + (mine ? T(`\nWhat I have written so far:\n${mine}\n`, `\n我已经写下的想法：\n${mine}\n`) : "") + T("\nPlease think along with me. Ask one question at a time and wait for my answer. Do not give me advice or a plan unless I ask. When I say I am done, sum up what I thought in my own words.\n", "\n请陪我想。一次只问一个问题，等我回答再继续。除非我开口要，不要给建议，也不要列计划。我说「想完了」的时候，用我自己的话总结我想到了什么。\n") + (more ? T("\nBackground:\n\n", "\n下面是背景：\n\n") + more : "");
   }, T("Copied. Paste it into a new conversation", "已复制，去新对话里粘贴"));
 }
-const thoughtCard = (t, inside) => `<article class="thought">${t.question ? `<blockquote>${esc(t.question)}</blockquote>` : ""}<pre>${esc(t.text)}</pre><span class="soft">${esc(t.at)}${t.edited ? T(" · edited", " · 改过") : ""}${!inside && t.topic && ideas.topics.some(i => i.id === t.topic) ? ` · <a href="#/ideas/${E(t.topic)}">${T("Topic", "选题")}</a>` : ""}${!inside && t.matter ? ` · <a href="#/m/${E(t.matter)}">${esc(t.matter)}</a>` : ""}</span><div class="links2"><button class="ask plain" data-edit="${esc(t.id)}">${T("Edit", "修改")}</button><button class="ask plain" data-remove="${esc(t.id)}">${T("Delete", "删除")}</button></div></article>`;
+const thoughtCard = (t, inside) => `<article class="thought">${t.question ? `<blockquote>${esc(t.question)}</blockquote>` : ""}<pre>${esc(t.text)}</pre><span class="soft">${esc(t.at)}${t.from === "phone" ? T(" · phone", " · 手机") : ""}${t.edited ? T(" · edited", " · 改过") : ""}${!inside && t.topic && ideas.topics.some(i => i.id === t.topic) ? ` · <a href="#/ideas/${E(t.topic)}">${T("Topic", "选题")}</a>` : ""}${!inside && t.matter ? ` · <a href="#/m/${E(t.matter)}">${esc(t.matter)}</a>` : ""}</span><div class="links2"><button class="ask plain" data-edit="${esc(t.id)}">${T("Edit", "修改")}</button><button class="ask plain" data-remove="${esc(t.id)}">${T("Delete", "删除")}</button></div></article>`;
+/* Hidden on 2026-12-28 at the user's request until they decide how it should work. Set to true to show it again. */
+const SHOW_PHONE = false;
+/* Notes from the phone arrive through a folder in iCloud Drive. The words in quotes are what the Shortcuts app calls things. */
+async function phonePage(mine){
+  const p = await api("phone");
+  if (mine !== turn) return;
+  const steps = [
+    T(`On the iPhone, open the app "Shortcuts" and tap + to make a new shortcut.`, `在 iPhone 上打开“快捷指令”App，点右上角的 +，新建一个快捷指令。`),
+    T(`Search for the action "Ask for Input" and add it. Leave the type at Text.`, `搜索“要求输入”，点一下加进去。类型保持“文本”。`),
+    T(`Search for "Save File" and add it. Open its details and turn off "Ask Where to Save".`, `再搜索“存储文件”，加进去。展开它的选项，关掉“询问存储位置”。`),
+    T(`Tap the folder name in that action and choose "${p.folder}" in iCloud Drive.`, `点这个动作里的文件夹名，选 iCloud 云盘里的“${p.folder}”。`),
+    T(`Name it, for example "Quick note", and add it to the Home Screen from its share menu.`, `起个名字，比如“随手记”，再从分享菜单里选“添加到主屏幕”。`)];
+  view.innerHTML = `<h1>${T("Notes from the phone", "手机随手记")}</h1><p class="soft">${T(`Type or dictate on the phone. It appears under My thoughts about ${p.minutes} minutes after iCloud has passed it on, while this computer is on.`, `在手机上打字或说一句，iCloud 同步过来后，大约 ${p.minutes} 分钟内就会出现在“我的想法”里。这台电脑要开着。`)}</p>
+  <div class="card"><p>${p.on ? T("On.", "已打开。") + " " + (p.count ? T(`${p.count} received, the last one written ${esc(p.last)}.`, `收到过 ${p.count} 条，最近一条写于 ${esc(p.last)}。`) : T("Nothing received yet.", "还没有收到过。")) : p.possible ? T("Off. Turning it on makes one empty folder in your iCloud Drive.", "还没打开。打开后会在你的 iCloud 云盘里建一个空文件夹。") : T("iCloud Drive is not turned on for this computer, so this cannot be used yet.", "这台电脑没有打开 iCloud 云盘，暂时用不了。")}</p>${p.on || p.possible ? `<button class="btn${p.on ? "" : " main"}" id="phone">${p.on ? T("Turn off", "关闭") : T("Turn on", "打开")}</button>` : ""}</div>
+  ${p.on ? `<h2>${T("Set up the phone once", "手机上设置一次")}</h2><ol>${steps.map(s => `<li>${esc(s)}</li>`).join("")}</ol><p class="soft">${T("Names can differ a little between iOS versions. These notes pass through your iCloud. Do not send passwords.", "不同 iOS 版本的叫法可能略有出入。这些文字会经过你的 iCloud，请不要发密码。")}</p>` : ""}`;
+  if ($("#phone")) $("#phone").onclick = async () => { try { toast((await api("phone", {on: !p.on}, true)).message); await redraw(); } catch (e) { toast(e.message); } };
+}
 function thoughtsPage(){
-  view.innerHTML = `<div class="head"><h1>${T("My thoughts", "我的想法")}</h1><button class="btn main" data-do="write">${T("New thought", "记个想法")}</button></div>` + (thoughts.length ? `<div class="row"><input id="f" type="search" placeholder="${T("Filter", "筛选")}" aria-label="${T("Filter thoughts", "筛选想法")}"></div><div id="out"></div>` : `<div class="empty"><p>${T("Write down anything. It is kept in its own file and shows up under the matter it belongs to.", "想到什么就写什么。它会单独存放，并出现在对应的那件事下面。")}</p></div>`);
+  view.innerHTML = `<div class="head"><h1>${T("My thoughts", "我的想法")}</h1><div class="row">${SHOW_PHONE ? `<a class="btn" href="#/phone">${T("From the phone", "用手机记")}</a>` : ""}<button class="btn main" data-do="write">${T("New thought", "记个想法")}</button></div></div>` + (thoughts.length ? `<div class="row"><input id="f" type="search" placeholder="${T("Filter", "筛选")}" aria-label="${T("Filter thoughts", "筛选想法")}"></div><div id="out"></div>` : `<div class="empty"><p>${T("Write down anything. It is kept in its own file and shows up under the matter it belongs to.", "想到什么就写什么。它会单独存放，并出现在对应的那件事下面。")}</p></div>`);
   if (!thoughts.length) return;
   const draw = () => { const q = $("#f").value.trim(); $("#out").innerHTML = thoughts.filter(t => has([t.text, t.question, t.matter].join(" "), q)).map(t => thoughtCard(t)).join("") || `<p class="soft">${T("No match.", "没有符合的。")}</p>`; };
   $("#f").oninput = draw; draw();
@@ -982,9 +1046,31 @@ async function datesPage(mine){
   // A list is built when it is first opened: there can be more than a thousand rows.
   [...view.querySelectorAll("details.card")].forEach((d, i) => d.ontoggle = () => { const box = d.querySelector(".rows"); if (d.open && !box.childElementCount) { box.innerHTML = groups[i][1].join(""); wireRecords(); } });
 }
+/* People, schools, companies and places that come up in the matters. */
+const NAMED = {person: T("Person", "人物"), school: T("School", "学校"), company: T("Company", "公司"), place: T("Place", "地点")}, whoLink = x => "#/who/" + E(x.id);
+const whoButtons = x => `<div class="links2">${x.sure ? "" : `<button class="ask plain" data-who="confirm" data-was="suggested" data-id="${esc(x.id)}">${T("Keep", "留下")}</button>`}<button class="ask plain" data-who="refuse" data-was="${x.sure ? "confirm" : "suggested"}" data-id="${esc(x.id)}">${x.sure ? T("Remove", "去掉") : T("Not needed", "不需要")}</button></div>`;
+const whoCard = x => `<div class="fact"><p><a href="${whoLink(x)}">${esc(x.name)}</a> <span class="soft">${dots(NAMED[x.kind], x.note)}</span></p><span class="soft">${x.matters.length ? T("Comes up in ", "出现在：") + x.matters.slice(0, 4).map(m => esc(m.matter)).join(T(", ", "、")) : T("Not in any matter now", "现在没有哪件事提到")}</span>${whoButtons(x)}</div>`;
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-who]"); if (!b) return;
+  const decide = to => api("people", {do: to, id: b.dataset.id}, true);
+  try { await decide(b.dataset.who); toast(b.dataset.who === "confirm" ? T("Kept", "已留下") : T("Removed. It will not be suggested again", "已去掉，以后不再提议"), () => decide(b.dataset.was).then(() => { refreshBadge(); redraw(); }).catch(x => toast(x.message))); location.hash.startsWith("#/who/") && b.dataset.who === "refuse" ? location.hash = "#/map" : onHome() ? homeTodo() : redraw(); refreshBadge(); } catch (x) { toast(x.message); }
+});
+async function whoPage(id, mine){
+  const all = (await api("people")).names, x = all.find(x => x.id === id);
+  if (mine !== turn) return;
+  if (!x && id !== "new") throw Error(T("This name was not found. It may have been removed.", "没有找到这个名字，可能已经去掉了。"));
+  const v = x || {kind: "person", name: "", aliases: [], note: "", matters: []};
+  view.innerHTML = `<h1>${x ? esc(x.name) : T("Add a name", "加一个名字")}</h1>${x ? `<p class="soft">${dots(NAMED[x.kind], x.note, x.sure ? "" : T("Suggested by an AI, not confirmed", "AI 提议的，还没确认"))}</p>${whoButtons(x)}<h2>${T("Comes up in", "出现在这些事里")}</h2>${list(x.matters.map(m => item("#/m/" + E(m.matter), esc(m.matter), T(`${m.times} times`, `${m.times} 次`), esc(m.text))), T("Not in any matter now.", "现在没有哪件事提到。"))}<h2>${T("Change", "修改")}</h2>` : ""}
+  <form class="card who" id="who"><label>${T("Name", "名字")}<input id="w-name" value="${esc(v.name)}" maxlength="200" required></label><label>${T("Kind", "类别")}<select id="w-kind">${Object.entries(NAMED).map(([k, name]) => `<option value="${k}"${k === v.kind ? " selected" : ""}>${name}</option>`).join("")}</select></label><label>${T("Other names, separated by commas", "别的叫法，用逗号隔开")}<input id="w-also" value="${esc(v.aliases.join(ZH ? "，" : ", "))}"></label><label>${T("Who or what it is", "是谁、是什么")}<input id="w-note" value="${esc(v.note)}" maxlength="200"></label><button class="btn main">${T("Save", "保存")}</button></form>`;
+  $("#who").onsubmit = async e => {
+    e.preventDefault();
+    try { const r = await api("people", {do: x ? "edit" : "add", id: x ? x.id : "", kind: $("#w-kind").value, name: $("#w-name").value, aliases: $("#w-also").value, note: $("#w-note").value}, true); toast(T("Saved", "已保存")); refreshBadge(); x ? redraw() : location.hash = "#/who/" + E(r.id); } catch (x) { toast(x.message); }
+  };
+}
 async function connections(mine){
-  let memory = {entries: [], chapters: []}, problem = "";
+  let memory = {entries: [], chapters: []}, problem = "", who = [];
   try { memory = await api("links"); } catch (e) { problem = e.message; }
+  try { who = (await api("people")).names; } catch (e) { problem = problem || e.message; }
   if (mine !== turn) return;
   const names = new Map(known.map((m, i) => [m.name, i])), links = new Map(), add = (a, b, why) => { if (a === b) return; const k = a < b ? a + "-" + b : b + "-" + a, x = links.get(k) || {a: Math.min(a, b), b: Math.max(a, b), why: []}; if (!x.why.includes(why)) x.why.push(why); links.set(k, x); };
   const owners = new Map(); known.forEach((m, i) => { for (const w of m.keywords) { const k = w.toLowerCase(); owners.has(k) ? owners.get(k).at.push(i) : owners.set(k, {w, at: [i]}); } for (const r of m.related) if (names.has(r)) add(i, names.get(r), T("linked on the topic page", "主题页里互相关联")); });
@@ -997,9 +1083,13 @@ async function connections(mine){
     const self = nodes.length - 1;
     for (const c of [...full, ...(shownFacts.some(e => !e.chapter) ? [{id: "", name: T("No chapter yet", "还没分章节")}] : [])]) { const own = shownFacts.filter(e => e.chapter === c.id), rings = own.length > 16 ? 2 : 1; hubs.set(c.id, nodes.length); add(self, nodes.length, T("chapter of About me", "“关于我”的章节")); nodes.push({name: c.name, href: "#/me", r: 0, w: 58 + rings * 14, h: 22 + rings * 14, hub: true, own}); }
     for (const e of shownFacts) for (const x of e.links) if (names.has(x.matter) && (!only || x.sure)) add(hubs.get(e.chapter), names.get(x.matter), e.text);
-  }  const shared = [...owners.values()].filter(x => x.at.length > 1).sort((a, b) => b.at.length - a.at.length), edges = [...links.values()], lines = edges.map((e, i) => ({e, i})).filter(({e}) => !(nodes[e.b].own && e.a < known.length));
-  view.innerHTML = `<h1>${T("Connections", "关联图")}</h1><p class="soft" id="why">${T("Matters are joined when they share a keyword. Point at one to see why; click to open it.", "有共同关键词的事会连在一起。指向一件事，看它和谁有关；点击就能打开。")}${shownFacts.length ? T(" Small dots are entries of About me; hollow ones are not confirmed yet.", "小圆点是“关于我”的记忆，空心和虚线表示还没确认。") : ""}</p>${problem ? `<p class="warn">${esc(problem)}</p>` : ""}${memory.entries.length ? `<label class="tick"><input type="checkbox" id="only"${only ? " checked" : ""}><span>${T("Only what I have confirmed", "只看我确认过的记忆")}</span></label>` : ""}<div class="graph"></div><h2>${T("Shared keywords", "共同的关键词")}</h2><div class="words">${shared.map(x => `<a href="#/k/${E(x.w)}">${esc(x.w)} ${x.at.length}</a>`).join("")}</div>`;
+  }
+  const withWho = store.get("vault-map-who") !== "0", anyWho = who.length > 0;
+  if (withWho) for (const x of who) { const to = x.matters.filter(m => names.has(m.matter)); if (!to.length || only && !x.sure) continue; const i = nodes.length; nodes.push({name: x.name, href: whoLink(x), r: 7, w: 46, h: 18, who: x}); for (const m of to) add(names.get(m.matter), i, NAMED[x.kind]); }
+  const shared = [...owners.values()].filter(x => x.at.length > 1).sort((a, b) => b.at.length - a.at.length), edges = [...links.values()], lines = edges.map((e, i) => ({e, i})).filter(({e}) => !(nodes[e.b].own && e.a < known.length));
+  view.innerHTML = `<h1>${T("Connections", "关联图")}</h1><p class="soft" id="why">${T("Matters are joined when they share a keyword. Point at one to see why; click to open it.", "有共同关键词的事会连在一起。指向一件事，看它和谁有关；点击就能打开。")}${shownFacts.length ? T(" Small dots are entries of About me; hollow ones are not confirmed yet.", "小圆点是“关于我”的记忆，空心和虚线表示还没确认。") : ""}</p>${problem ? `<p class="warn">${esc(problem)}</p>` : ""}<div class="picks">${memory.entries.length ? `<label class="tick"><input type="checkbox" id="only"${only ? " checked" : ""}><span>${T("Only what I have confirmed", "只看我确认过的")}</span></label>` : ""}<label class="tick"><input type="checkbox" id="with-who"${withWho ? " checked" : ""}><span>${T("People, schools, companies and places", "显示人物、学校、公司、地点")}</span></label> <a href="#/who/new">${T("Add a name", "加一个名字")}</a>${anyWho ? "" : ` <span class="soft">${T("(none yet)", "（还没有）")}</span>`}</div><div class="graph"></div><h2>${T("Shared keywords", "共同的关键词")}</h2><div class="words">${shared.map(x => `<a href="#/k/${E(x.w)}">${esc(x.w)} ${x.at.length}</a>`).join("")}</div>`;
   const box = $(".graph"), W = Math.max(320, box.clientWidth), H = (W < 640 ? 900 : 700) + (shownFacts.length ? W < 640 ? 900 : 300 : 0), n = nodes.length, edge = i => Math.max(70, nodes[i].w + 6);
+  $("#with-who").onchange = e => { store.set("vault-map-who", e.target.checked ? "1" : "0"); redraw(); };
   if ($("#only")) $("#only").onchange = e => { store.set("vault-map-sure", e.target.checked ? "1" : "0"); redraw(); };
   // Start on a spiral, then let links pull and everything else push. The result is the same every time.
   const at = nodes.map((_, i) => ({x: W / 2 + Math.cos(i * 2.4) * Math.sqrt((i + 1) / n) * W * .4, y: H / 2 + Math.sin(i * 2.4) * Math.sqrt((i + 1) / n) * H * .4}));
@@ -1019,7 +1109,7 @@ async function connections(mine){
   const short = s => [...s].length > 12 ? [...s].slice(0, 11).join("") + "…" : s;
   // The entries of a chapter stand around its name, each with lines to the matters it belongs to.
   const drawn = nodes.flatMap((m, i) => (m.own || []).map((e, k) => { const inner = m.own.length > 16 ? Math.ceil(m.own.length * .42) : m.own.length, out = k >= inner, of = out ? m.own.length - inner : inner, turnBy = (k - (out ? inner : 0) + (out ? .5 : 0)) / of * 2 * Math.PI - Math.PI / 2, to = e.links.filter(x => names.has(x.matter) && (!only || x.sure)); return {e, hub: i, to: to.map(x => names.get(x.matter)), maybe: !e.confirmed || to.some(x => !x.sure), x: at[i].x + Math.cos(turnBy) * (out ? 72 : 56), y: at[i].y + Math.sin(turnBy) * (out ? 37 : 22)}; })).map((d, k) => ({...d, k}));
-  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="group" aria-label="${T("Connections", "关联图")}">${lines.map(({e, i}) => `<line data-e="${i}" x1="${at[e.a].x}" y1="${at[e.a].y}" x2="${at[e.b].x}" y2="${at[e.b].y}"/>`).join("")}${drawn.map(d => `<g class="mem"><a href="#/me/${E(d.e.id)}" data-d="${d.k}" class="${d.maybe ? "maybe" : ""}" aria-label="${esc(d.e.text)}">${d.to.map(t => `<line x1="${d.x}" y1="${d.y}" x2="${at[t].x}" y2="${at[t].y}"/>`).join("")}<circle cx="${d.x}" cy="${d.y}" r="4.5"/></a></g>`).join("")}${nodes.map((m, i) => `<a href="${m.href}" data-n="${i}" class="${m.hub ? "hub" : ""}" aria-label="${esc(m.name)}">${m.r ? `<circle cx="${at[i].x}" cy="${at[i].y}" r="${m.r}"/>` : ""}<text x="${at[i].x}" y="${at[i].y + (m.r ? m.r + 16 : 5)}">${esc(short(m.name))}</text></a>`).join("")}</svg>`;
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="group" aria-label="${T("Connections", "关联图")}">${lines.map(({e, i}) => `<line data-e="${i}"${nodes[e.b].who ? ' class="to-who"' : ""} x1="${at[e.a].x}" y1="${at[e.a].y}" x2="${at[e.b].x}" y2="${at[e.b].y}"/>`).join("")}${drawn.map(d => `<g class="mem"><a href="#/me/${E(d.e.id)}" data-d="${d.k}" class="${d.maybe ? "maybe" : ""}" aria-label="${esc(d.e.text)}">${d.to.map(t => `<line x1="${d.x}" y1="${d.y}" x2="${at[t].x}" y2="${at[t].y}"/>`).join("")}<circle cx="${d.x}" cy="${d.y}" r="4.5"/></a></g>`).join("")}${nodes.map((m, i) => `<a href="${m.href}" data-n="${i}" class="${m.hub ? "hub" : m.who ? "who" + (m.who.sure ? "" : " maybe") : ""}" aria-label="${esc(m.name)}">${m.r ? `<circle cx="${at[i].x}" cy="${at[i].y}" r="${m.r}"/>` : ""}<text x="${at[i].x}" y="${at[i].y + (m.r ? m.r + 16 : 5)}">${esc(short(m.name))}</text></a>`).join("")}</svg>`;
   const idle = $("#why").textContent, say = (text, near, on = [], dots = []) => {
     const all = !near;
     box.querySelectorAll("[data-n]").forEach(x => x.classList.toggle("dim", !all && !near.has(+x.dataset.n)));
@@ -1029,8 +1119,9 @@ async function connections(mine){
   };
   const focus = i => {
     if (i < 0) return say(idle);
+    if (nodes[i].who) { const x = nodes[i].who, own = edges.map((e, k) => ({e, k})).filter(({e}) => e.a === i || e.b === i); return say((x.sure ? "" : T("Not confirmed · ", "未确认 · ")) + [x.name, NAMED[x.kind], x.note].filter(Boolean).join(" · ") + T(" → ", " → ") + x.matters.map(m => m.matter).join(T(", ", "、")), new Set([i, ...own.flatMap(({e}) => [e.a, e.b])]), own.map(x => x.k)); }
     const own = edges.map((e, k) => ({e, k})).filter(({e}) => e.a === i || e.b === i), other = e => nodes[e.a === i ? e.b : e.a].name, near = drawn.filter(d => d.hub === i || d.to.includes(i));
-    say(nodes[i].name + T(": ", "：") + (nodes[i].hub ? T(`${near.length || shownFacts.length} entries of About me`, `“关于我”的 ${near.length || shownFacts.length} 条记忆`) : own.filter(({e}) => !nodes[e.b].hub).sort((a, b) => b.e.why.length - a.e.why.length).slice(0, 4).map(({e}) => other(e) + T(" (", "（") + e.why.slice(0, 3).join(T(", ", "、")) + T(")", "）")).join(T("; ", "；")) || (near.length ? "" : T("not connected to anything yet", "还没有和别的事连上"))) + (!nodes[i].hub && near.length ? T(` · ${near.length} entries of About me`, ` · “关于我”的 ${near.length} 条记忆`) : ""),
+    say(nodes[i].name + T(": ", "：") + (nodes[i].hub ? T(`${near.length || shownFacts.length} entries of About me`, `“关于我”的 ${near.length || shownFacts.length} 条记忆`) : own.filter(({e}) => !nodes[e.b].hub && !nodes[e.b].who).sort((a, b) => b.e.why.length - a.e.why.length).slice(0, 4).map(({e}) => other(e) + T(" (", "（") + e.why.slice(0, 3).join(T(", ", "、")) + T(")", "）")).join(T("; ", "；")) || (near.length ? "" : T("not connected to anything yet", "还没有和别的事连上"))) + (!nodes[i].hub && near.length ? T(` · ${near.length} entries of About me`, ` · “关于我”的 ${near.length} 条记忆`) : ""),
       new Set([i, ...own.flatMap(({e}) => [e.a, e.b])]), own.map(x => x.k), near.map(d => d.k));
   };
   const point = d => say((d.e.confirmed ? "" : T("Not confirmed · ", "未确认 · ")) + d.e.text + (d.e.links.length ? T(" → ", " → ") + d.e.links.map(x => x.matter + (x.why ? T(" (", "（") + x.why + T(")", "）") : "")).join(T("; ", "；")) : ""), new Set([d.hub, ...d.to]), [], [d.k]);
@@ -1047,7 +1138,15 @@ function everything(){
 }
 function openPage(){
   asks = [];
-  view.innerHTML = `<h1>${T("Keep thinking", "继续想")}</h1><p class="soft">${T("The copy button includes the question and everything saved on that matter. Paste it into any AI.", "点复制会带上这个问题和这件事的全部背景，粘贴给任何 AI 就能接着聊。")}</p>` + known.filter(m => m.open.length).map(m => `<h2><a href="${matterLink(m)}">${esc(m.name)}</a></h2><div class="list">${m.open.map(o => question(o, m.name, FOLDER)).join("")}</div>`).join("") + (settled.length ? `<h2>${T("Settled", "已经想清楚的")}</h2><div class="list">${settled.map((x, i) => `<div class="q"><div class="md">${md(x.text, FOLDER)}</div><span class="soft">${dots(x.matter, x.at.slice(0, 10))}</span><button class="ask plain" data-reopen="${i}">${T("Put back", "放回去")}</button></div>`).join("")}</div>` : "");
+  view.innerHTML = `<h1>${T("Keep thinking", "继续想")}</h1><p class="soft">${T("The copy button includes the question and everything saved on that matter. Paste it into any AI.", "点复制会带上这个问题和这件事的全部背景，粘贴给任何 AI 就能接着聊。")}</p>` + known.filter(m => m.open.length).map(m => `<h2><a href="${matterLink(m)}">${esc(m.name)}</a></h2><div class="list">${m.open.map(o => question(o, m.name, FOLDER)).join("")}</div>`).join("") + (settled.length ? `<h2>${T("Settled", "已经想清楚的")}</h2><div class="list">${settled.map((x, i) => `<div class="q"><div class="md">${md(x.text, FOLDER)}</div><span class="soft">${dots(x.matter, x.at.slice(0, 10), x.dismissed && T("Does not matter", "不用管了"))}</span><button class="ask plain" data-reopen="${i}">${T("Put back", "放回去")}</button></div>`).join("")}</div>` : "");
+}
+/* Guesses by meaning, for when the exact words are forgotten. They stay apart from what really contains the words. */
+async function drawNear(q, mine, shown = []){
+  const r = await api("meaning", {q}).catch(() => null), box = $("#near");
+  if (mine !== turn || !box || !r) return;
+  const matters = r.matters.filter(m => !shown.includes(m.name));
+  if (!r.ready || !matters.length && !r.chats.length) { box.innerHTML = r.ready ? "" : `<p class="soft">${T("Searching by meaning is being prepared and will be here after the next automatic saves.", "“按意思找”还在准备，过几次自动保存后就能用。")}</p>`; return; }
+  box.innerHTML = `<h2>${T("Similar in meaning", "意思相近的")}</h2><p class="soft">${T("Guessed on this computer. The words may differ, and some may not fit.", "由这台电脑猜出来的，用词可能不同，也可能不相关。")}</p>${matters.length ? `<div class="tiles">${matters.map(m => item(matterLink(m), esc(m.name), "", esc(m.text))).join("")}</div>` : ""}${r.chats.length ? `<h3>${T("Things you said in chats", "你在聊天里说过的")}</h3>${list(r.chats.map(c => item(`#/chat/${E(c.id)}/${c.seq}`, esc(c.text), dots(c.title, c.time, tool(c.tool)))))}` : ""}`;
 }
 async function keywordPage(q, mine){
   view.innerHTML = `<p class="soft">${T("Looking…", "正在找…")}</p>`;
@@ -1057,6 +1156,8 @@ async function keywordPage(q, mine){
   const group = (title, g) => g.count ? `<div><h3>${title} <span class="soft">${g.count}</span></h3>${g.shown.map(s => `<a class="said" href="#/doc/${E(s.doc)}">${hit(s.text, q)}<br><span class="soft">${dots(s.day, PART[s.part] || s.part, s.stage)}</span></a>`).join("")}</div>` : "";
   view.innerHTML = `<h1>${esc(q)}</h1><p class="soft">${matters.length ? T(`Comes up in ${matters.length} matters`, `在 ${matters.length} 件事里提到过`) : T("Not in any topic page or summary. Try a shorter word, or look in the original chats.", "主题页和总结里没有提到。换个更短的词，或到聊天原文里找。")} · <a href="#/search/${E(q)}">${T("Search the original chats", "在聊天原文里找")}</a></p>` + (own.length ? `<h2>${T("My thoughts", "我的想法")}</h2>${own.map(t => thoughtCard(t)).join("")}` : "") +
     matters.map(m => `<article class="matter"><h2><a href="${matterLink(m)}">${esc(m.name)}</a></h2><p>${esc(m.summary)}</p><div class="kinds">${group(T("How my thinking went", "当时怎么想的"), m.said.thinking)}${group(T("Main points", "重点"), m.said.key)}${group(T("Keep thinking", "可以继续想"), m.said.open)}</div></article>`).join("");
+  view.insertAdjacentHTML("beforeend", `<div id="near"></div>`);
+  drawNear(q, mine, matters.map(m => m.name));
 }
 async function matterPage(name, mine){
   const [m, memory] = await Promise.all([api("matter", {name}), api("links").catch(e => ({entries: [], problem: e.message}))]);
@@ -1111,7 +1212,7 @@ function compose(about = {}){
   $("#idea").value = about.text || old.text || "";
   $("#where").innerHTML = `<option value="">${T("No particular matter", "不属于哪件事")}</option>` + [...new Set([writing.matter, ...known.map(m => m.name)])].filter(Boolean).map(n => `<option${n === writing.matter ? " selected" : ""}>${esc(n)}</option>`).join("");
   $("#about").hidden = !writing.question; $("#about").textContent = writing.question;
-  $("#done-row").hidden = !about.open; $("#done").checked = false; $("#trouble").hidden = true;
+  $("#done-row").hidden = !about.open; $("#done").checked = !!about.done; $("#trouble").hidden = true;
   $("#write").showModal(); $("#idea").focus();
 }
 const keepDraft = () => { if (writing && !writing.id) store.set("vault-draft", $("#idea").value.trim() ? JSON.stringify({text: $("#idea").value, matter: $("#where").value, question: writing.question, topic: writing.topic}) : ""); };
@@ -1137,8 +1238,8 @@ document.addEventListener("click", async e => {
   const d = b.dataset, x = asks[d.ask ?? d.answer ?? d.settle];
   if (d.do) DO[d.do]();
   else if (d.ask) copyWith(x.text, x.name);
-  else if (d.answer) compose({matter: x.name, question: x.text, open: true});
-  else if (d.settle) { if (await save({do: "settle", matter: x.name, text: x.text})) { b.closest(".q").remove(); toast(T("Marked as settled", "已标为想清楚了"), async () => { if (await save({do: "reopen", matter: x.name, text: x.text})) redraw(); }); } }
+  else if (d.answer) compose({matter: x.name, question: x.text, open: true, done: x.conflict});
+  else if (d.settle) { if (await save({do: "settle", matter: x.name, text: x.text, dismissed: x.conflict})) { b.closest(".q").remove(); refreshBadge(); toast(x.conflict ? T("Marked as not important", "已标为不用管") : T("Marked as settled", "已标为想清楚了"), async () => { if (await save({do: "reopen", matter: x.name, text: x.text})) redraw(); }); } }
   else if (d.reopen) { const s = settled[d.reopen]; if (await save({do: "reopen", matter: s.matter, text: s.text})) redraw(); }
   else if (d.edit) compose(thoughts.find(t => t.id === d.edit));
   else if (d.remove) { if (await save({do: "remove", id: d.remove})) { await redraw(); toast(T("Deleted", "已删除"), async () => { if (await save({do: "restore", id: d.remove})) redraw(); }); } }
@@ -1163,9 +1264,10 @@ async function mePage(id, mine){
 async function changeTie(change, done){
   await api("links", change, true);
   await readTies();
-  if (onMe()) { const y = scrollY; drawMe(); scrollTo(0, y); }
+  if (onMe()) { const y = scrollY; drawMe(); scrollTo(0, y); } else afterFact();
   toast(done);
 }
+const afterFact = () => onTodo() ? redraw() : onHome() ? homeTodo() : refreshBadge();
 const onMe = () => /^#\/me(\/|$)/.test(location.hash);
 function drawMe(){
   const sure = facts.entries.filter(e => e.confirmed), wait = facts.entries.filter(e => !e.confirmed), of = c => sure.filter(e => e.chapter === c.id), bare = facts.chapters.filter(c => !of(c).length).length;
@@ -1181,7 +1283,7 @@ async function changeMe(change, done){
   const r = await api("about", change, true);
   facts = await api("about");
   await readTies().catch(() => { ties = {}; });
-  if (onMe()) { const y = scrollY; drawMe(); scrollTo(0, y); }
+  if (onMe()) { const y = scrollY; drawMe(); scrollTo(0, y); } else afterFact();
   toast(typeof done === "function" ? done(r) : done, r.undo && (() => changeMe({do: "undo", id: r.undo}, T("Undone", "已撤销")).catch(e => toast(e.message))));
   return r;
 }
@@ -1244,7 +1346,7 @@ document.addEventListener("click", async e => { const b = e.target.closest("[dat
 /* Quick search and shortcuts */
 let picked = 0;
 function jumpTo(){
-  const q = $("#j").value.trim().toLowerCase(), pages = [["#/", T("Home", "首页")], ["#/all", T("Everything", "所有事情")], ["#/ideas", T("Topics", "选题")], ["#/open", T("Keep thinking", "继续想")], ["#/time", T("Timeline", "时间线")], ["#/map", T("Connections", "关联图")], ["#/thoughts", T("My thoughts", "我的想法")], ["#/me", T("About me", "关于我")], ["#/sources", T("Sources", "原始资料")], ["#/chats", T("Original chats", "聊天原文")], ["#/rules", T("My rules", "我的规则")]];
+  const q = $("#j").value.trim().toLowerCase(), pages = [["#/", T("Home", "首页")], ["#/todo", T("To confirm", "待处理")], ["#/all", T("Everything", "所有事情")], ["#/ideas", T("Topics", "选题")], ["#/open", T("Keep thinking", "继续想")], ["#/time", T("Timeline", "时间线")], ["#/map", T("Connections", "关联图")], ["#/thoughts", T("My thoughts", "我的想法")], ["#/me", T("About me", "关于我")], ["#/sources", T("Sources", "原始资料")], ["#/chats", T("Original chats", "聊天原文")], ["#/rules", T("My rules", "我的规则")]];
   const score = s => { const t = s.toLowerCase(); return t === q ? 3 : t.startsWith(q) ? 2 : t.includes(q) ? 1 : 0; }, words = [...new Set(known.flatMap(m => m.keywords))];
   const pick = (xs, name) => xs.map(x => [score(name(x)), x]).filter(x => x[0]).sort((a, b) => b[0] - a[0]).map(x => x[1]);
   const rows = q ? [...pick(known, m => m.name).slice(0, 6).map(m => [matterLink(m), m.name, T("Matter", "事情")]), ...pick(words, w => w).slice(0, 8).map(w => ["#/k/" + E(w), w, T("Keyword", "关键词")]), ...pick(ideas.topics, t => t.title).slice(0, 5).map(t => [ideaLink(t), t.title, T("Topic", "选题")]), ...pick(pages, p => p[1]).map(p => [...p, T("Page", "页面")]), ["#/k/" + E($("#j").value.trim()), $("#j").value.trim(), T("Search everywhere", "全部查找")], ["#/search/" + E($("#j").value.trim()), $("#j").value.trim(), T("In original chats", "在聊天原文里找")]]
@@ -1337,7 +1439,8 @@ async function chat(args, seq, mine){
   box.onclick = async e => { const b = e.target.closest("[data-full]"); if (!b) return; try { const m = await api("message", {id, seq: b.dataset.full}); b.previousElementSibling.outerHTML = body(m); b.remove(); } catch (x) { toast(x.message); } };
 }
 async function find(q, mine){
-  view.innerHTML = `<h1>${T("Search: " + esc(q), "搜索“" + esc(q) + "”")}</h1><h2>${T("Topic pages and summaries", "主题页和总结")}</h2><div id="d" class="soft">${T("Searching…", "正在找…")}</div><h2>${T("Original chats", "聊天原文")}</h2><div class="row"><button class="btn" id="deep" aria-pressed="false">${T("Also search tool output (slower)", "也搜索工具记录（较慢）")}</button></div><div id="c" class="soft">${T("Searching…", "正在找…")}</div>`;
+  view.innerHTML = `<h1>${T("Search: " + esc(q), "搜索“" + esc(q) + "”")}</h1><h2>${T("Topic pages and summaries", "主题页和总结")}</h2><div id="d" class="soft">${T("Searching…", "正在找…")}</div><h2>${T("Original chats", "聊天原文")}</h2><div class="row"><button class="btn" id="deep" aria-pressed="false">${T("Also search tool output (slower)", "也搜索工具记录（较慢）")}</button></div><div id="c" class="soft">${T("Searching…", "正在找…")}</div><div id="near"></div>`;
+  drawNear(q, mine);
   const put = (at, html) => { if (mine === turn) { $(at).className = ""; $(at).innerHTML = html; } }, fail = at => e => put(at, `<p class="warn">${esc(e.message)}</p>`);
   let asked = 0;
   const talk = tools => { const me = ++asked; $("#c").textContent = T("Searching…", "正在找…"); return api("search-chats", {q, tools}).then(r => me === asked && put("#c", list(r.results.map(m => item(`#/chat/${E(m.id)}/${m.seq}`, esc(m.title), dots(WHO[m.role] || m.role, m.time, tool(m.tool)), hit(m.excerpt, q))), T("Nothing found in chats. Try a shorter word.", "聊天里没有找到，换个更短的词试试。")) + (r.more ? `<p class="soft">${T("Only the latest " + r.results.length + " are shown. Add a word to narrow the search.", "只显示最近的 " + r.results.length + " 条。多加一个词可以缩小范围。")}</p>` : ""))).catch(fail("#c")); };
@@ -1349,7 +1452,7 @@ $("#menu").onclick = () => openMenu(!$("#nav").classList.contains("open"));
 async function route(){
   takeKey();
   const mine = ++turn, [page = "", a = "", b = ""] = location.hash.replace(/^#\/?/, "").split("/").map(x => { try { return decodeURIComponent(x); } catch { return x; } });
-  const nav = page === "m" ? "all" : page === "dates" ? "time" : page === "k" ? "" : ["doc", "chat", "file", "search", "topics", "notes", "chats", "rules"].includes(page) ? "sources" : page;
+  const nav = page === "who" ? "map" : page === "phone" ? "thoughts" : page === "m" ? "all" : page === "dates" ? "time" : page === "k" ? "" : ["doc", "chat", "file", "search", "topics", "notes", "chats", "rules"].includes(page) ? "sources" : page;
   document.querySelectorAll("nav .links a").forEach(x => x.getAttribute("href") === "#/" + nav ? x.setAttribute("aria-current", "page") : x.removeAttribute("aria-current"));
   $("#q").value = page === "search" || page === "k" ? a : "";
   document.body.classList.toggle("first", !page); document.body.classList.toggle("dense", page === "time"); openMenu(false);
@@ -1372,8 +1475,11 @@ async function route(){
     else if (page === "open") openPage();
     else if (page === "time") await timeline(a, mine);
     else if (page === "dates") await datesPage(mine);
+    else if (page === "todo") await todoPage(mine);
     else if (page === "map") await connections(mine);
     else if (page === "thoughts") thoughtsPage();
+    else if (page === "phone" && SHOW_PHONE) await phonePage(mine);
+    else if (page === "who") await whoPage(a, mine);
     else if (page === "me") await mePage(a, mine);
     else if (page === "sources") view.innerHTML = sources();
     else home();
