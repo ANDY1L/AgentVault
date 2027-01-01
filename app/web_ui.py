@@ -375,10 +375,33 @@ def by_day(note):
 
 
 def keywords(m):
-    words = [*(m["page"]["aliases"] if m["page"] else []), *(w for n in m["notes"] for w in av.split_names(n["fields"].get("关键词", "")))]
-    unique = {w.casefold(): w for w in reversed(words)}
-    unique.pop(m["name"].casefold(), None)
-    return list(reversed(unique.values()))
+    """{casefolded: (keyword, when last used)} of a matter, the latest first.
+
+    A keyword is used by the conversations whose summary has it. One that only the topic page has
+    counts as used when the matter was last talked about.
+    """
+    when = lambda n: (by_day(n), n["saved"])
+    notes = sorted(m["notes"], key=when, reverse=True)
+    found = {}
+    for n in notes:
+        for w in av.split_names(n["fields"].get("关键词", "")):
+            found.setdefault(w.casefold(), (w, when(n)))
+    if m["page"]:
+        latest = when(notes[0]) if notes else (m["page"]["updated"][:10], m["page"]["updated"])
+        for w in m["page"]["aliases"]:
+            found.setdefault(w.casefold(), (w, latest))
+    found.pop(m["name"].casefold(), None)
+    return dict(sorted(found.items(), key=lambda x: x[1][1], reverse=True))
+
+
+def recent_keywords(all):
+    """The keywords of every matter together, the most recently used first."""
+    found = {}
+    for m in all:
+        for key, (w, when) in keywords(m).items():
+            if key not in found or when > found[key][1]:
+                found[key] = (w, when)
+    return [w for w, _ in sorted(found.values(), key=lambda x: x[1], reverse=True)]
 
 
 MINE, mine = av.MINE, av.own_words  # what the user writes on the page
@@ -465,6 +488,8 @@ def change(asked):
         if action in ("edit", "remove") and not thought:
             raise LookupError(L("This thought was not found. It may have been deleted.", "没有找到这条想法，可能已经删除。"))
         if action == "add":
+            if asked.get("ready") is True:  # a click on words an AI wrote: say so wherever the text goes
+                text = L("[Clicked a ready answer written by an AI; not the user's own wording] ", "［点选了 AI 备好的答案，不是用户原话］") + text
             id = secrets.token_hex(8)
             data["thoughts"].insert(0, {"id": id, "matter": matter, "question": question, "text": text, "at": stamp, "edited": "", **({"topic": topic} if topic else {})})
         elif action == "edit":
@@ -485,6 +510,9 @@ def change(asked):
             data["settled"] = [x for x in data["settled"] if (x["matter"], x["text"]) != (matter, text)]
             if action == "settle":
                 data["settled"].insert(0, {"matter": matter, "text": text, "at": stamp, **({"dismissed": True} if asked.get("dismissed") is True else {})})
+        elif action in ("later", "back") and (id or matter and text):
+            key = id or "conflict:" + matter + "\n" + av.masked(text).strip()
+            data["later"] = [x for x in data.get("later", []) if x != key] + ([key] if action == "later" else [])
         elif action == "pick" and topic:
             data["picked"] = {"id": topic, "at": stamp}
         elif action == "unpick":
@@ -518,14 +546,14 @@ def matter_item(m, own=None):
     page, notes = m["page"], m["notes"]
     named = [n["category"] for n in notes if n["category"] != av.unsorted()]
     return {"name": m["name"], "category": named[0] if named else av.unsorted(), "summary": page["summary"] if page and page["summary"] else av.note_gist(notes[0]["body"]) or notes[0]["title"] if notes else "",
-            "time": max([*([page["updated"]] if page else []), *(n["saved"] for n in notes)], default=""), "keywords": keywords(m), "notes": len(notes), "open": [o for o in still_open(m) if av.masked(o["text"]).strip() not in settled],
+            "time": max([*([page["updated"]] if page else []), *(n["saved"] for n in notes)], default=""), "keywords": [w for w, _ in keywords(m).values()], "notes": len(notes), "open": [o for o in still_open(m) if av.masked(o["text"]).strip() not in settled],
             "related": page["related"] if page else [], "starred": m["name"] in own["stars"], "private": m["private"], "thoughts": sum(t["matter"] == m["name"] for t in own["thoughts"])}
 
 
 def knowledge():
     own, all = mine(), matters()
     talks = [{"day": n["date"]["day"], "end": n["date"]["end"], "when": n["date"]["label"], "basis": n["date"]["basis"], "saved": n["saved"], "matter": m["name"], "id": note_item(n)["id"], "title": n["title"], "gist": av.note_gist(n["body"]), "chat": n["date"]["chat"]} for m in all for n in m["notes"]]
-    return {"matters": sorted((matter_item(m, own) for m in all), key=lambda m: m["time"], reverse=True), "talks": talks, "thoughts": own["thoughts"], "settled": own["settled"]}
+    return {"matters": sorted((matter_item(m, own) for m in all), key=lambda m: m["time"], reverse=True), "words": recent_keywords(all), "talks": talks, "thoughts": own["thoughts"], "settled": own["settled"]}
 
 
 def quotes():
@@ -627,27 +655,47 @@ def bundle(topic, detail="standard", about=""):
     return {"text": text, "skipped": skipped, "warnings": warnings}
 
 
+CHOICES = "knowledge/private/choices.json"  # answers an AI prepared, so that a conflict can be settled with one click
+
+
+def offer(conflicts):
+    """Attach the prepared answers to the conflicts they were written for. Changed wording gets none."""
+    same = lambda matter, text: (matter, av.masked(text).strip())
+    ready = {same(x["matter"], x["text"]): x for x in av.read_json(av.VAULT / CHOICES, {}).get("choices", [])}
+    for c in conflicts:
+        if x := ready.get(same(c["matter"], c["text"])):
+            options = [{"label": o["label"], "answer": o["answer"]} for o in x["options"]]
+            if options and all(isinstance(v, str) and v.strip() for o in options for v in o.values()):
+                c.update(ask=str(x["ask"]), options=options)
+
+
 def waiting():
     """What only the user can decide, for the first page. Facts and links themselves come from "about" and "links"."""
     status, own = av.read_json(av.VAULT / "index/status.json", {}), mine()
     settled = {(x["matter"], x["text"]) for x in own["settled"]}
     conflicts = [{"matter": t["name"], "kind": "conflict", "text": x} for t in av.load_topics() for x in points(av.topic_section(t["body"], "说法冲突")) if (t["name"], av.masked(x).strip()) not in settled]
-    result, damaged = {"facts": 0, "links": 0, "people": 0}, []
+    result, damaged, later = {"facts": 0, "links": 0, "people": 0}, [], set(own.get("later", []))
+    put_off = [c for c in conflicts if "conflict:" + c["matter"] + "\n" + av.masked(c["text"]).strip() in later]
+    conflicts = [c for c in conflicts if c not in put_off]
+    try:
+        offer(conflicts)
+    except (ValueError, TypeError, KeyError, AttributeError):
+        damaged.append(L(f"The file of ready answers is damaged and was left alone: {CHOICES}", f"存放现成答案的文件损坏了，没有使用：{CHOICES}"))
     try:
         entries = profile.load()["entries"]
         sure = {e["id"] for e in entries if e["confirmed"]}
-        result["facts"] = len(entries) - len(sure)
-        result["links"] = len({x["entry"] for x in memory.load() if x["state"] == "suggested" and x["entry"] in sure})
+        result["facts"] = sum(not e["confirmed"] and "fact:" + e["id"] not in later for e in entries)
+        result["links"] = len({x["entry"] for x in memory.load() if x["state"] == "suggested" and x["entry"] in sure and "link:" + x["entry"] not in later})
     except ValueError as e:
         damaged.append(str(e))
     try:
-        result["people"] = sum(x["state"] == "suggested" for x in people.load())
+        result["people"] = sum(x["state"] == "suggested" and "who:" + x["id"] not in later for x in people.load())
     except ValueError as e:
         damaged.append(str(e))
     dates = len(life()["pending"]) + sum(not n["date"]["day"] or n["date"]["basis"] == "written" for n in av.load_notes())
     saved = av.load_rules()
     rules = [{**{k: r.get(k, "") for k in ["id", "rule", "topic", "quote", "by", "wrong"]}, "instead_of": (old := av.in_force(saved, r.get("replaces"))) and old["rule"] or ""} for r in saved if r.get("pending") and not r.get("retired")]
-    return {**result, "rules": rules, "conflicts": conflicts, "dates": dates, "problems": [*filter(None, [warning(status)]), *status.get("notices", []), *av.phone_refused(), *damaged], "folder": av.TOPICS}
+    return {**result, "rules": rules, "conflicts": conflicts, "put_off": put_off, "later": sorted(later), "dates": dates, "problems": [*filter(None, [warning(status)]), *status.get("notices", []), *av.phone_refused(), *damaged], "folder": av.TOPICS}
 
 
 def meaning(q):

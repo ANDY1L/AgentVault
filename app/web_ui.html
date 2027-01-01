@@ -144,6 +144,10 @@ details>.md{padding:0 0 18px}
 .msg.aim{outline:3px solid var(--ring)}
 .msg header{display:flex;gap:10px;font-size:14px;color:var(--soft)}.msg header b{color:var(--ink)}
 .msg pre.raw{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 "SF Mono",ui-monospace,Menlo,monospace;max-height:420px;overflow:auto;margin:6px 0}
+.brief{display:flex;flex-wrap:wrap;gap:4px 24px;align-items:center;justify-content:space-between;padding:14px 0;border-top:1px solid var(--line)}
+.brief>div:first-child{flex:1 1 420px;min-width:0}.brief p{margin:0}.brief .ask{padding:4px 0;font-size:14px}
+.chip{display:inline-flex;align-items:center;gap:6px;background:var(--fill);border-radius:980px;padding:1px 4px 1px 12px;font-size:13px;margin:6px 6px 0 0}.chip button{border:0;background:none;cursor:pointer;padding:0 8px;color:var(--soft)}
+.answers{display:flex;flex-direction:column;align-items:stretch;gap:8px;margin-top:14px}.answers .btn{text-align:start;border-radius:12px}
 dialog{width:min(640px,94vw);border:0;border-radius:18px;background:var(--panel);color:var(--ink);padding:34px 38px;box-shadow:0 20px 60px #0004}
 dialog::backdrop{background:#0006;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
 dialog h2{margin:0;font-size:28px}dialog ol{padding-left:22px}
@@ -403,7 +407,7 @@ if (ZH) {
 const $ = s => document.querySelector(s), view = $("#view"), E = encodeURIComponent;
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const store = {get(k){try{return localStorage.getItem(k)}catch{return null}}, set(k,v){try{localStorage.setItem(k,v)}catch{}}};
-let key = store.get("vault-key") || "", info = null, allChats = null, known = null, talks = [], thoughts = [], settled = [], sayings = null, turn = 0, ideas = {topics: [], picked: null, finished: []};
+let key = store.get("vault-key") || "", info = null, allChats = null, known = null, recent = [], talks = [], thoughts = [], settled = [], sayings = null, turn = 0, ideas = {topics: [], picked: null, finished: []};
 function takeKey(){
   if (!location.hash.startsWith("#key=")) return;
   key = location.hash.slice(5); store.set("vault-key", key);
@@ -527,25 +531,19 @@ const has = (text, q) => q.toLowerCase().split(/\s+/).every(w => text.toLowerCas
 async function refresh(){
   // A damaged topics file must not take the rest of the page with it.
   const [k, i] = await Promise.all([api("knowledge"), api("ideas").catch(e => ({topics: [], picked: null, finished: [], problem: e.message}))]);
-  ({matters: known, talks, thoughts, settled} = k); ideas = i;
+  ({matters: known, words: recent = [], talks, thoughts, settled} = k); ideas = i;
 }
 async function load(){
   [info, {chats: allChats}] = await Promise.all([api("overview"), api("chats"), refresh()]);
   $("#words").innerHTML = homeWords().map(wordLink).join("");
-  $("#known").innerHTML = [...new Set(known.flatMap(m => [m.name, ...m.keywords]))].map(w => `<option value="${esc(w)}">`).join("");
+  $("#known").innerHTML = [...new Set([...recent, ...known.map(m => m.name)])].map(w => `<option value="${esc(w)}">`).join("");
   refreshBadge();
   $("#collected").textContent = info.collected ? T("Last automatic save: ", "最近自动保存：") + info.collected : "";
 }
 /* Keyword pages. A matter is one thing the user keeps thinking about: its topic page plus its summaries. */
 const wordLink = w => `<a href="#/k/${E(w)}">${esc(w)}</a>`, matterLink = m => "#/m/" + E(m.name);
-function homeWords(){
-  // Words shared by several matters first, then the first ones of each recent matter, so no single matter fills the space.
-  const seen = new Map(), out = new Set();
-  for (const m of known) for (const w of m.keywords) seen.set(w, (seen.get(w) || 0) + 1);
-  for (const [w, n] of [...seen].sort((a, b) => b[1] - a[1])) if (n > 2 && out.size < 6) out.add(w);
-  for (let i = 0; i < 3; i++) for (const m of known) if (out.size < 18 && m.keywords[i] && m.keywords[i].length < 16) out.add(m.keywords[i]);
-  return [...out];
-}
+// The most recently used keywords; long ones would crowd the home page.
+const homeWords = () => recent.filter(w => w.length < 16).slice(0, 18);
 const KIND = {conflict: T("Two records disagree. Which is right?", "两处说法对不上，哪个对？"), open: T("Not settled", "还没想清楚"), unsure: T("Not worked out at the time", "当时没想明白"), next: T("Next step", "下一步"), undone: T("Not done yet", "还没做完")};
 let asks = [];
 const question = (o, name, folder, link) => { const c = o.kind === "conflict"; asks.push({text: o.text, name, conflict: c}); return `<div class="q"><div class="md">${md(o.text, folder)}</div><span class="soft">${link ? `<a href="#/m/${E(name)}">${esc(name)}</a> · ` : ""}${esc(KIND[o.kind])}</span><div class="links2"><button class="ask" data-ask="${asks.length - 1}">${T("Copy for an AI", "复制给 AI")}</button><button class="ask plain" data-answer="${asks.length - 1}">${c ? T("Say which is right", "写下哪个对") : T("Write a thought", "写下想法")}</button><button class="ask plain" data-settle="${asks.length - 1}">${c ? T("Does not matter", "不用管了") : T("Settled", "想清楚了")}</button></div></div>`; };
@@ -594,8 +592,6 @@ function home(){
   if (sayings) drawSaying(); else api("quotes").then(r => { sayings = r.quotes; drawSaying(); }).catch(() => {});
 }
 /* What only the user can decide: which of two records is right, and what an AI concluded or suggested. */
-const TODO_BATCH = 12;
-let todoShown = {facts: TODO_BATCH, links: TODO_BATCH};
 const onTodo = () => /^#\/todo(\/|$)/.test(location.hash), onHome = () => /^#?\/?$/.test(location.hash);
 const todoCount = w => w.rules.length + w.conflicts.length + w.facts + w.links + w.people;
 const badge = w => { const n = todoCount(w); $("#todo-n").textContent = n || ""; return n; };
@@ -606,7 +602,10 @@ async function readFacts(){
   badge(w);
   const all = about ? about.entries : [];
   const who = w.people ? (await api("people").catch(() => ({names: []}))).names.filter(x => !x.sure) : [];
-  return {...w, who, unsure: all.filter(e => !e.confirmed), untied: all.filter(e => e.confirmed && ties[e.id]?.links.some(x => !x.sure))};
+  const later = new Set(w.later), open = (kind, x) => !later.has(kind + ":" + x.id);
+  const unsure = all.filter(e => !e.confirmed), untied = all.filter(e => e.confirmed && ties[e.id]?.links.some(x => !x.sure));
+  const skipped = [...unsure.filter(e => !open("fact", e)).map(e => ["fact:" + e.id, e.text]), ...untied.filter(e => !open("link", e)).map(e => ["link:" + e.id, e.text]), ...who.filter(x => !open("who", x)).map(x => ["who:" + x.id, x.name])];
+  return {...w, skipped, who: who.filter(x => open("who", x)), unsure: unsure.filter(e => open("fact", e)), untied: untied.filter(e => open("link", e))};
 }
 const ruleCard = r => `<div class="fact"><p><strong>${esc(r.rule)}</strong></p>${r.wrong ? `<p>${T("Past mistake: ", "曾经的错误：")}${esc(r.wrong)}</p>` : ""}${r.instead_of ? `<p>${T("Replaces: ", "会替换掉：")}${esc(r.instead_of)}</p>` : ""}<p class="said2">${T("Your words", "你的原话")}「${esc(r.quote)}」</p><span class="soft">${dots(r.id, r.topic || T("everything", "所有事情"), r.by)}</span><div class="links2"><button class="ask plain" data-rule="${esc(r.id)}" data-yes="1">${T("Yes, keep it", "同意，以后照做")}</button><button class="ask plain" data-rule="${esc(r.id)}">${T("No", "不要")}</button></div></div>`;
 document.addEventListener("click", async e => { const b = e.target.closest("[data-rule]"); if (!b) return; try { await api("mine", {do: "rule", id: b.dataset.rule, yes: !!b.dataset.yes}, true); await load(); redraw(); } catch (x) { toast(x.message); } });
@@ -615,25 +614,98 @@ async function homeTodo(){
   const mine = turn, w = await readFacts().catch(e => ({failed: e.message})), box = $("#todo");
   if (mine !== turn || !box) return;
   if (w.failed) { box.innerHTML = `<p class="warn">${esc(w.failed)}</p>`; return; }
-  const n = todoCount(w), first = w.conflicts.slice(0, 2).map(c => question(c, c.matter, w.folder, true)), few = [...[...w.unsure, ...w.untied].map(e => factCard(e)), ...w.who.map(whoCard)].slice(0, 3 - first.length);
+  const n = todoCount(w), first = (offered = w.conflicts).slice(0, 2).map((c, i) => choiceCard(c, i)), few = [...[...w.unsure, ...w.untied].map(e => factCard(e)), ...w.who.map(whoCard)].slice(0, 3 - first.length);
   box.innerHTML = problems(w) + (n ? `<div class="head"><h2>${T(`${n} to confirm`, `${n} 件等你确认`)}</h2><a class="btn" href="#/todo">${T("See all", "全部查看")}</a></div><div class="tiles">${w.rules.slice(0, 2).map(ruleCard).join("")}${first.join("")}${few.join("")}</div>` : "");
 }
 async function todoPage(mine){
   const w = await readFacts();
   if (mine !== turn) return;
   asks = [];
+  offered = w.conflicts; shelved = w.put_off || [];
   const section = (id, title, about, body, n) => n ? `<section class="part" id="t-${id}"><h2>${title} <span class="soft">${n}</span></h2><p class="soft">${about}</p>${body}</section>` : "";
-  const some = (kind, list) => `<div class="card">${list.slice(0, todoShown[kind]).map(factCard).join("")}</div>${list.length > todoShown[kind] ? `<p><button class="btn" data-more="${kind}">${T(`Show more (${list.length - todoShown[kind]} left)`, `再看一些（还有 ${list.length - todoShown[kind]} 条）`)}</button></p>` : ""}`;
-  view.innerHTML = `<h1>${T("To confirm", "待处理")}</h1><p class="soft">${T("Only you can decide these. There is no hurry; whatever you leave stays here, and is not treated as fact.", "这些只有你能决定。不着急，没处理的会一直留在这里，也不会被当成事实。")}</p>${problems(w)}
+  view.innerHTML = `<h1>${T("To confirm", "待处理")}</h1><p class="soft">${T("Only you can decide these, and clicking is enough. Cross out what is wrong or skip it for now, then keep the rest of a group with one click. What you keep may be told to other AIs, unless it says this computer only.", "这些只有你能决定，点一下就行。先把不对的点掉、拿不准的跳过，再一键留下这一组其余的。留下的内容会告诉其他 AI，标了“只留本机”的除外。")}</p>${problems(w)}
   ${section("rules", T("New standing rules", "新的长期规则"), T("An AI noted these. Other AIs follow them only after you agree.", "AI 记下的要求。你同意后，其他 AI 才会照做。"), `<div class="tiles">${w.rules.map(ruleCard).join("")}</div>`, w.rules.length)}
-  ${section("conflicts", T("Records that disagree", "说法对不上"), T("Write down which one is right. The AI updates the topic page the next time you say \"hand over\".", "写下哪个是对的，下次说“交接”时 AI 会据此改主题页。不重要就点“不用管了”。"), `<div class="tiles">${w.conflicts.map(c => question(c, c.matter, w.folder, true)).join("")}</div>`, w.conflicts.length)}
-  ${section("facts", T("What an AI concluded about you", "AI 总结的“关于我”"), T("Until you agree, other AIs are not told these.", "你点头之前，不会告诉其他 AI。"), some("facts", w.unsure), w.unsure.length)}
-  ${section("links", T("Suggested links", "AI 提议的关联"), T("You confirmed these facts. Are they about the matters named below?", "这些记忆你确认过了。它们和下面标出的事有关吗？"), some("links", w.untied), w.untied.length)}
-  ${section("who", T("People and places", "人物和地点"), T("An AI thinks these matter to you. Those you keep are drawn on the map of connections.", "AI 觉得这些和你有关。你留下的会画在关联图上。"), `<div class="card">${w.who.map(whoCard).join("")}</div>`, w.who.length)}
+  ${section("conflicts", T("Records that disagree", "说法对不上"), T("Pick the answer that is right, or skip. The ready answers were written by an AI: each button shows the whole sentence that will be recorded, marked as clicked. The AI updates the topic page the next time you say \"hand over\".", "点对的那个答案，拿不准就跳过。现成答案是 AI 写的，按钮上就是会记下的整句话，记录里会标明是点选的。下次说“交接”时 AI 会据此改主题页。都不对就点“我来写”。"), `<div class="tiles">${w.conflicts.map((c, i) => choiceCard(c, i)).join("")}</div>`, w.conflicts.length)}
+  ${section("facts", T("What an AI concluded about you", "AI 总结的“关于我”"), T("Until you agree, other AIs are not told these. A matter tagged under an entry is a suggested link, kept along with its group.", "你点头之前，不会告诉其他 AI。条目下面标出的事是 AI 提议的关联，整组记下时一起记下。"), factGroups(w.unsure), w.unsure.length)}
+  ${section("links", T("Suggested links", "AI 提议的关联"), T("You confirmed these facts. Cross out the matters they are not about.", "这些记忆你确认过了。把无关的事点掉。"), linkGroup(w.untied), w.untied.length)}
+  ${section("who", T("People and places", "人物和地点"), T("An AI thinks these matter to you. Those you keep are drawn on the map of connections.", "AI 觉得这些和你有关。你留下的会画在关联图上。"), whoGroups(w.who), w.who.length)}
+  ${putOff(w)}
   ${todoCount(w) ? "" : `<p class="soft">${T("Nothing is waiting for you.", "现在没有要你确认的。")}</p>`}
   ${w.dates ? `<p><a href="#/dates">${T(`${w.dates} records without a certain date. Optional.`, `另有 ${w.dates} 条记录日期不确定，有空再看`)} ›</a></p>` : ""}`;
-  view.querySelectorAll("[data-more]").forEach(b => b.onclick = () => { todoShown[b.dataset.more] += TODO_BATCH; redraw(); });
 }
+/* The to-do page in short rows: cross out what is wrong, keep the rest of a group at once. */
+let offered = [], lapsed = [];
+const chips = e => (ties[e.id]?.links || []).filter(x => !x.sure).map(x => `<span class="chip" title="${esc(x.why)}">${esc(x.matter)}<button data-me="untie" data-id="${esc(e.id)}" data-matter="${esc(x.matter)}" aria-label="${T("Not about this", "和这件事无关")}">✕</button></span>`).join("");
+const act = (e, what, name) => `<button class="ask plain" data-me="${what}" data-id="${esc(e.id)}">${name}</button>`;
+const briefRow = e => `<div class="brief"><div><p>${esc(e.text)}</p><span class="soft">${dots(e.basis === "said" ? T("The AI says you said this", "AI 说这是你的原话") : T("Concluded by an AI", "AI 推断"), e.day, e.local && T("This computer only", "只留本机"))}</span><div>${chips(e)}</div></div><div class="links2">${e.chapter ? act(e, "past", T("Was true, changed", "以前是，现在变了")) : ""}${act(e, "edit", e.chapter ? T("Correct", "改一下") : T("Choose a chapter", "选章节"))}${act(e, "remove", T("Not true", "不对"))}${later("fact:" + e.id)}</div></div>`;
+const keepAll = (kind, ids, label) => ids.length ? `<p><button class="btn main" data-keep="${kind}" data-ids="${esc(ids.join(" "))}">${label}</button></p>` : "";
+function factGroups(list){
+  const groups = [...facts?.chapters || [], {id: "", name: T("No chapter yet", "还没分章节")}];
+  return groups.map(c => {
+    const rows = list.filter(e => e.chapter === c.id), was = lapsed.filter(e => e.chapter === c.id && facts.entries.find(x => x.id === e.id)?.past);
+    const ids = rows.filter(e => e.chapter).map(e => e.id);
+    return rows.length || was.length ? `<div class="card"><h3>${esc(c.name)}</h3>${was.map(e => `<p class="soft">${T("Kept as the past: ", "已记为以前的情况：")}${esc(e.text)} <button class="ask plain" data-me="add" data-id="${esc(c.id)}">${T("Add how it is now (optional)", "补一句现在的（选填）")}</button></p>`).join("")}${rows.map(briefRow).join("")}${keepAll("facts", ids, T(`Keep all ${ids.length} above`, `以上 ${ids.length} 条都对`))}</div>` : "";
+  }).join("");
+}
+const linkGroup = list => list.length ? `<div class="card">${list.map(e => `<div class="brief"><div><p>${esc(e.text)}</p><div>${chips(e)}</div></div><div class="links2">${later("link:" + e.id)}</div></div>`).join("")}${keepAll("links", list.map(e => e.id), T("The rest are right", "其余的关联都对"))}</div>` : "";
+const whoGroups = list => Object.entries(NAMED).map(([kind, name]) => {
+  const rows = list.filter(x => x.kind === kind);
+  return rows.length ? `<div class="card"><h3>${esc(name)}</h3>${rows.map(x => `<div class="brief"><div><p><a href="${whoLink(x)}">${esc(x.name)}</a> <span class="soft">${dots(x.note, x.matters.slice(0, 3).map(m => m.matter).join(T(", ", "、")))}</span></p></div><div class="links2"><button class="ask plain" data-who="refuse" data-was="suggested" data-id="${esc(x.id)}">${T("Not needed", "不需要")}</button>${later("who:" + x.id)}</div></div>`).join("")}${keepAll("who", rows.map(x => x.id), T(`Keep all ${rows.length} above`, `以上 ${rows.length} 个都留下`))}</div>` : "";
+}).join("");
+const later = key => `<button class="ask plain" data-later="${esc(key)}">${T("Skip", "跳过")}</button>`;
+const choiceCard = (c, i) => `<div class="fact"><p><strong>${esc(c.ask || T("Which is right?", "哪个对？"))}</strong></p><span class="soft"><a href="#/m/${E(c.matter)}">${esc(c.matter)}</a></span><details${c.options ? "" : " open"}><summary>${T("What the records say", "记录原文")}</summary><div class="md">${md(c.text, "knowledge/topics")}</div></details><div class="answers">${(c.options || []).map((o, j) => `<button class="btn" data-pick="${i}" data-option="${j}">${esc(o.answer)}</button>`).join("")}</div><div class="links2"><button class="ask plain" data-pick="${i}" data-option="write">${T("Write my own", "我来写")}</button><button class="ask plain" data-pick="${i}" data-option="later">${T("Skip", "跳过")}</button><button class="ask plain" data-pick="${i}" data-option="skip">${T("Not important", "不用管了")}</button></div></div>`;
+const putOff = w => {
+  const rows = [...(w.put_off || []).map((c, i) => [`data-back-conflict="${i}"`, c.matter + " · " + c.text]), ...w.skipped.map(([key, text]) => [`data-back="${esc(key)}"`, text])];
+  return rows.length ? `<div class="card folds"><details id="put-off"><summary>${T(`Skipped (${rows.length})`, `跳过的 ${rows.length} 条`)}</summary>${rows.map(([how, text]) => `<div class="brief"><div><p>${esc(text)}</p></div><div class="links2"><button class="ask plain" ${how}>${T("Bring back", "拿回来")}</button></div></div>`).join("")}</details></div>` : "";
+};
+let shelved = [];
+/* Skipping keeps nothing and refuses nothing: the item only leaves the list until taken back. */
+async function shelve(what, which){
+  const put = async to => { await api("mine", {do: to, ...which}, true); if (onTodo()) await redraw(); else if (onHome()) await homeTodo(); refreshBadge(); };
+  await put(what);
+  if (what === "later") toast(T("Skipped. It is at the foot of the To do page.", "已跳过，在待处理页最下面。"), () => put("back").catch(x => toast(x.message)));
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-later],[data-back],[data-back-conflict]"); if (!b) return;
+  const c = shelved[b.dataset.backConflict];
+  try { await shelve(b.dataset.later ? "later" : "back", c ? {matter: c.matter, text: c.text} : {id: b.dataset.later || b.dataset.back}); } catch (x) { toast(x.message); }
+});
+async function settle(c, option){
+  if (option === "later") { await shelve("later", {matter: c.matter, text: c.text}); return; }
+  if (option === "write") { compose({matter: c.matter, question: c.text, open: true, done: true}); return; }
+  const o = option === "skip" ? null : c.options[option];
+  const made = o && await api("mine", {do: "add", matter: c.matter, question: c.text, text: o.answer, ready: true}, true);
+  await api("mine", {do: "settle", matter: c.matter, text: c.text, dismissed: !o}, true);
+  await refresh(); await redraw(); refreshBadge();
+  toast(o ? T("Saved: " + o.label, "记下了：" + o.label) : T("Marked as not important", "已标为不用管"), async () => {
+    try { if (made) await api("mine", {do: "remove", id: made.id}, true); await api("mine", {do: "reopen", matter: c.matter, text: c.text}, true); await refresh(); await redraw(); refreshBadge(); } catch (x) { toast(x.message); }
+  });
+}
+/* Keeps a whole group. The links listed under those entries go with them; one undo takes all of it back. */
+async function keepGroup(kind, ids){
+  if (kind === "who") {
+    const put = to => async () => { for (const id of ids) await api("people", {do: to, id}, true); };
+    await put("confirm")(); await redraw(); refreshBadge();
+    toast(T("Kept", "已留下"), () => put("suggested")().then(() => { refreshBadge(); redraw(); }).catch(x => toast(x.message)));
+    return;
+  }
+  const links = ids.flatMap(id => (ties[id]?.links || []).filter(x => !x.sure).map(x => ({id, matter: x.matter})));
+  const put = async to => { for (const x of links) await api("links", {do: to, ...x}, true); };
+  const r = kind === "facts" ? await api("about", {do: "confirm_many", ids}, true) : {};
+  await put("confirm"); await redraw(); refreshBadge();
+  const back = r.undo || kind === "links" && links.length;
+  toast(T("Kept", "已记下"), back && (async () => {
+    try { if (r.undo) await api("about", {do: "undo", id: r.undo}, true); await put("suggested"); await redraw(); refreshBadge(); } catch (x) { toast(x.message); }
+  }));
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-keep],[data-pick]"); if (!b) return;
+  b.disabled = true;
+  try { b.dataset.keep ? await keepGroup(b.dataset.keep, b.dataset.ids.split(" ")) : await settle(offered[b.dataset.pick], b.dataset.option); }
+  catch (x) { toast(x.message); }
+  b.disabled = false;
+});
+
 /* Topics to think about, for when there is time. Choosing one keeps it on the home page until it is thought through. */
 const ideaLink = t => "#/ideas/" + E(t.id), isDone = t => ideas.finished.some(x => x.id === t.id), written = t => thoughts.filter(x => x.topic === t.id), pickedIdea = () => ideas.picked && ideas.topics.find(t => t.id === ideas.picked.id);
 const ideaRow = t => item(ideaLink(t), esc(t.title), dots(t.group, T(`${t.minutes} min`, `${t.minutes} 分钟`), ideas.picked?.id === t.id && T("Thinking about it", "正在想"), isDone(t) && T("Thought through", "想过了"), written(t).length && T(written(t).length + " thoughts", written(t).length + " 条想法")), esc(t.why));
@@ -1090,7 +1162,7 @@ async function connections(mine){
   }
   const withWho = store.get("vault-map-who") !== "0", anyWho = who.length > 0;
   if (withWho) for (const x of who) { const to = x.matters.filter(m => names.has(m.matter)); if (!to.length || only && !x.sure) continue; const i = nodes.length; nodes.push({name: x.name, href: whoLink(x), r: 7, w: 46, h: 18, who: x}); for (const m of to) add(names.get(m.matter), i, NAMED[x.kind]); }
-  const shared = [...owners.values()].filter(x => x.at.length > 1).sort((a, b) => b.at.length - a.at.length), edges = [...links.values()], lines = edges.map((e, i) => ({e, i})).filter(({e}) => !(nodes[e.b].own && e.a < known.length));
+  const age = new Map(recent.map((w, i) => [w.toLowerCase(), i])), shared = [...owners.values()].filter(x => x.at.length > 1).sort((a, b) => age.get(a.w.toLowerCase()) - age.get(b.w.toLowerCase())), edges = [...links.values()], lines = edges.map((e, i) => ({e, i})).filter(({e}) => !(nodes[e.b].own && e.a < known.length));
   view.innerHTML = `<h1>${T("Connections", "关联图")}</h1><p class="soft" id="why">${T("Matters are joined when they share a keyword. Point at one to see why; click to open it.", "有共同关键词的事会连在一起。指向一件事，看它和谁有关；点击就能打开。")}${shownFacts.length ? T(" Small dots are entries of About me; hollow ones are not confirmed yet.", "小圆点是“关于我”的记忆，空心和虚线表示还没确认。") : ""}</p>${problem ? `<p class="warn">${esc(problem)}</p>` : ""}<div class="picks">${memory.entries.length ? `<label class="tick"><input type="checkbox" id="only"${only ? " checked" : ""}><span>${T("Only what I have confirmed", "只看我确认过的")}</span></label>` : ""}<label class="tick"><input type="checkbox" id="with-who"${withWho ? " checked" : ""}><span>${T("People, schools, companies and places", "显示人物、学校、公司、地点")}</span></label> <a href="#/who/new">${T("Add a name", "加一个名字")}</a>${anyWho ? "" : ` <span class="soft">${T("(none yet)", "（还没有）")}</span>`}</div><div class="graph"></div><h2>${T("Shared keywords", "共同的关键词")}</h2><div class="words">${shared.map(x => `<a href="#/k/${E(x.w)}">${esc(x.w)} ${x.at.length}</a>`).join("")}</div>`;
   const box = $(".graph"), W = Math.max(320, box.clientWidth), H = (W < 640 ? 900 : 700) + (shownFacts.length ? W < 640 ? 900 : 300 : 0), n = nodes.length, edge = i => Math.max(70, nodes[i].w + 6);
   $("#with-who").onchange = e => { store.set("vault-map-who", e.target.checked ? "1" : "0"); redraw(); };
@@ -1264,7 +1336,7 @@ const meBox = $("#me"), chapter = id => facts.chapters.find(c => c.id === id), s
 const sureness = (e, x) => e.confirmed && x.sure ? "" : `<b>${T("Not confirmed", "未确认")}</b> · `;
 /* Which matters an entry belongs to, and how far back it can be traced. */
 const tiedTo = e => { const t = ties[e.id]; if (!t) return ""; return `<p class="soft">${T("Entry ", "编号 ")}${esc(e.id)} · ${T("Traced to: ", "出处：")}${[t.export && T("exported memory", "记忆原件"), t.chat ? T("original chat", "聊天原文") : t.waiting && T("original chat not imported yet", "原聊天还没导入"), t.quoted && T("quoted words", "记下的原话")].filter(Boolean).join(T(", ", " → ")) || (t.source === "user" ? T("written by me", "我自己写的") : T("unknown", "不明"))}</p><div class="tied"><span class="soft">${T("Belongs to:", "有关的事：")}</span>${t.links.map(x => `<span>${x.found ? `<a href="#/m/${E(x.matter)}" title="${esc(x.why)}">${esc(x.matter)}</a>` : `${esc(x.matter)}${T(" (no longer there)", "（已找不到）")}`}${x.sure ? "" : `<span class="soft">${T(" (suggested)", "（AI 提议）")}</span> <button class="ask plain" data-me="tie" data-id="${esc(e.id)}" data-matter="${esc(x.matter)}">${T("Right", "对")}</button>`} <button class="ask plain" data-me="untie" data-id="${esc(e.id)}" data-matter="${esc(x.matter)}">${T("Unlink", "去掉")}</button></span>`).join("")}<button class="ask plain" data-me="tieto" data-id="${esc(e.id)}">${T("Add", "加一件")}</button></div>`; };
-const factCard = e => `<div class="fact" id="e-${esc(e.id)}"><p>${esc(e.text)}</p>${e.quote ? `<p class="said2">「${esc(e.quote)}」</p>` : ""}<span class="soft">${e.confirmed ? "" : `<b>${e.basis === "said" ? T("The AI says you said this", "AI 说这是你的原话") : T("Concluded by an AI", "AI 推断")}</b> · `}${dots(!e.confirmed && (chapter(e.chapter)?.name || T("No chapter yet", "还没分章节")), sourceName(e.source), e.day, e.local && T("This computer only", "只留本机"))}</span>${e.old.length ? `<details><summary>${T("What it was before", "以前是怎样的")}</summary>${e.old.map(o => `<p class="soft">${esc([o.day, o.text].filter(Boolean).join(" · "))}</p>`).join("")}</details>` : ""}${tiedTo(e)}<div class="links2">${e.chat ? `<a class="ask plain" href="#/chat/${E(e.chat)}">${T("Open the chat", "看原来的聊天")}</a>` : ""}${(e.refs || []).length ? `<button class="ask plain" data-me="source" data-id="${esc(e.id)}">${T("See the original", "看导出原文")}</button>` : ""}${(e.confirmed ? [["edit", T("Edit", "修改")], ["local", e.local ? T("Let AIs read it", "允许 AI 读") : T("This computer only", "只留本机")], ["remove", T("Delete", "删除")]] : [[e.chapter ? "confirm" : "edit", T("Yes, keep it", "对，记下来")], ...(e.chapter ? [["edit", T("Correct it first", "改一下再记")]] : []), ["remove", T("Not true", "不对")]]).map(([a, name]) => `<button class="ask plain" data-me="${a}" data-id="${esc(e.id)}">${name}</button>`).join("")}</div></div>`;
+const factCard = e => `<div class="fact" id="e-${esc(e.id)}"><p>${esc(e.text)}</p>${e.quote ? `<p class="said2">「${esc(e.quote)}」</p>` : ""}<span class="soft">${e.confirmed ? "" : `<b>${e.basis === "said" ? T("The AI says you said this", "AI 说这是你的原话") : T("Concluded by an AI", "AI 推断")}</b> · `}${dots(e.past && T("In the past; no longer so", "以前的情况，现在变了"), !e.confirmed && (chapter(e.chapter)?.name || T("No chapter yet", "还没分章节")), sourceName(e.source), e.day, e.local && T("This computer only", "只留本机"))}</span>${e.old.length ? `<details><summary>${T("What it was before", "以前是怎样的")}</summary>${e.old.map(o => `<p class="soft">${esc([o.day, o.text].filter(Boolean).join(" · "))}</p>`).join("")}</details>` : ""}${tiedTo(e)}<div class="links2">${e.chat ? `<a class="ask plain" href="#/chat/${E(e.chat)}">${T("Open the chat", "看原来的聊天")}</a>` : ""}${(e.refs || []).length ? `<button class="ask plain" data-me="source" data-id="${esc(e.id)}">${T("See the original", "看导出原文")}</button>` : ""}${(e.confirmed ? [["edit", T("Edit", "修改")], e.past ? ["add-now", T("Add how it is now", "补现在的情况")] : ["past", T("Was true, changed", "以前是，现在变了")], ["local", e.local ? T("Let AIs read it", "允许 AI 读") : T("This computer only", "只留本机")], ["remove", T("Delete", "删除")]] : [[e.chapter ? "confirm" : "edit", T("Yes, keep it", "对，记下来")], ...(e.chapter ? [["edit", T("Correct it first", "改一下再记")]] : []), ...(e.chapter ? [["past", T("Was true, changed", "以前是，现在变了")]] : []), ["remove", T("Not true", "不对")]]).map(([a, name]) => `<button class="ask plain" data-me="${a}" data-id="${esc(e.id)}">${name}</button>`).join("")}${!e.confirmed && (onHome() || onTodo()) ? later("fact:" + e.id) : ""}</div></div>`;
 const readTies = async () => { ties = Object.fromEntries((await api("links")).entries.map(e => [e.id, e])); };
 async function mePage(id, mine){
   const got = await api("about");
@@ -1284,7 +1356,7 @@ const afterFact = () => onTodo() ? redraw() : onHome() ? homeTodo() : refreshBad
 const onMe = () => /^#\/me(\/|$)/.test(location.hash);
 function drawMe(){
   const sure = facts.entries.filter(e => e.confirmed), wait = facts.entries.filter(e => !e.confirmed), of = c => sure.filter(e => e.chapter === c.id), bare = facts.chapters.filter(c => !of(c).length).length;
-  const lead = ["base", "now", "goal"].map(k => sure.find(e => e.chapter === k)?.text).filter(Boolean).join(ZH ? "" : " ");
+  const lead = ["base", "now", "goal"].map(k => sure.find(e => e.chapter === k && !e.past)?.text).filter(Boolean).join(ZH ? "" : " ");
   view.innerHTML = `<h1>${T("About me", "关于我")}</h1>${lead ? `<p class="lead">${esc(lead)}</p>` : ""}<p class="soft">${T(`${sure.length} confirmed, ${wait.length} waiting for you, ${bare} chapters still empty`, `已确认 ${sure.length} 条，${wait.length} 条等你确认，${bare} 个章节还空着`)}</p>
   <div class="row"><button class="btn main" data-me="ways">${T("Put things in", "放进来")}</button><button class="btn" data-me="shared">${T("See what AIs can read", "看看 AI 会读到什么")}</button></div>
   ${wait.length ? `<section class="card" id="wait"><h2>${T("Waiting for you", "等你确认")}</h2><p class="soft">${T("These came from an AI. Until you agree they do not count as facts, and they are left out of the version for AIs.", "这些来自 AI。你点头之前不算事实，也不会放进给 AI 读的版本。")}</p>${wait.map(factCard).join("")}</section>` : ""}
@@ -1324,6 +1396,8 @@ const ME = {
   go: id => { if (factQuery) { factQuery = ""; drawMe(); } $("#chap-" + id).scrollIntoView(); },
   add: id => factForm(null, id), edit: id => factForm(facts.entries.find(e => e.id === id)), close: () => meBox.close(),
   confirm: id => changeMe({do: "confirm", id}, T("Kept", "已记下")),
+  past: id => { const e = facts.entries.find(e => e.id === id); lapsed = [...lapsed.filter(x => x.id !== id), e]; return changeMe({do: "past", id}, T("Kept as the past", "已记为以前的情况")); },
+  "add-now": id => factForm(null, facts.entries.find(e => e.id === id).chapter),
   tie: (id, matter) => changeTie({do: "confirm", id, matter}, T("Linked", "已关联")),
   untie: (id, matter) => changeTie({do: "refuse", id, matter}, T("Unlinked. It will not be suggested again", "已去掉，以后不会再提议")),
   tieto: id => { openMe(T("Which matter does it belong to?", "和哪件事有关？"), `<select id="me-matter" aria-label="${T("Matter", "事情")}">${known.map(m => `<option>${esc(m.name)}</option>`).join("")}</select>`, T("Link", "关联")); submitMe(async () => { await changeTie({do: "add", id, matter: $("#me-matter").value}, T("Linked", "已关联")); meBox.close(); }); },
@@ -1360,7 +1434,7 @@ document.addEventListener("click", async e => { const b = e.target.closest("[dat
 let picked = 0;
 function jumpTo(){
   const q = $("#j").value.trim().toLowerCase(), pages = [["#/", T("Home", "首页")], ["#/todo", T("To confirm", "待处理")], ["#/all", T("Everything", "所有事情")], ["#/ideas", T("Topics", "选题")], ["#/open", T("Keep thinking", "继续想")], ["#/time", T("Timeline", "时间线")], ["#/map", T("Connections", "关联图")], ["#/thoughts", T("My thoughts", "我的想法")], ["#/me", T("About me", "关于我")], ["#/sources", T("Sources", "原始资料")], ["#/chats", T("Original chats", "聊天原文")], ["#/rules", T("My rules", "我的规则")]];
-  const score = s => { const t = s.toLowerCase(); return t === q ? 3 : t.startsWith(q) ? 2 : t.includes(q) ? 1 : 0; }, words = [...new Set(known.flatMap(m => m.keywords))];
+  const score = s => { const t = s.toLowerCase(); return t === q ? 3 : t.startsWith(q) ? 2 : t.includes(q) ? 1 : 0; }, words = recent;
   const pick = (xs, name) => xs.map(x => [score(name(x)), x]).filter(x => x[0]).sort((a, b) => b[0] - a[0]).map(x => x[1]);
   const rows = q ? [...pick(known, m => m.name).slice(0, 6).map(m => [matterLink(m), m.name, T("Matter", "事情")]), ...pick(words, w => w).slice(0, 8).map(w => ["#/k/" + E(w), w, T("Keyword", "关键词")]), ...pick(ideas.topics, t => t.title).slice(0, 5).map(t => [ideaLink(t), t.title, T("Topic", "选题")]), ...pick(pages, p => p[1]).map(p => [...p, T("Page", "页面")]), ["#/k/" + E($("#j").value.trim()), $("#j").value.trim(), T("Search everywhere", "全部查找")], ["#/search/" + E($("#j").value.trim()), $("#j").value.trim(), T("In original chats", "在聊天原文里找")]]
     : [...[...known].sort((a, b) => b.starred - a.starred).slice(0, 6).map(m => [matterLink(m), m.name, T("Matter", "事情")]), ...pages.map(p => [...p, T("Page", "页面")])];

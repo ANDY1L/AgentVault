@@ -54,6 +54,16 @@ class WebPage(unittest.TestCase):
         code, text = self.ask(f"/api/{name}?" + urlencode(args))
         return code, json.loads(text)
 
+    def test_keywords_come_the_most_recently_used_first(self):
+        # Dated by when the conversation took place, so an old one saved today does not jump ahead.
+        for name, topic, words, day in [("a", "买自行车", "车锁、续航", "2026-03-01"), ("b", "买自行车", "头盔", "2025-01-01"), ("c", "学做饭", "菜谱、续航", "2026-06-01")]:
+            (self.vault / f"对话总结/{name}.md").write_text(f"---\n主题: {topic}\n标题: {name}\n关键词: {words}\n存入时间: 2026-12-30 10:00\n对话日期: {day}（已确认）\n---\n\n正文。")
+        found = self.get("knowledge")[1]
+        words = [w for w in found["words"] if w in ("车锁", "续航", "头盔", "菜谱")]
+        self.assertEqual((set(words[:2]), words[2:]), ({"菜谱", "续航"}, ["车锁", "头盔"]))
+        bike = next(m for m in found["matters"] if m["name"] == "买自行车")["keywords"]
+        self.assertLess(bike.index("车锁"), bike.index("头盔"))
+
     def test_strangers_are_refused(self):
         self.assertEqual(self.ask("/api/overview", X_Vault_Key="")[0], 401)
         self.assertEqual(self.ask("/api/save", b"{}", X_Vault_Key="wrong")[0], 401)
