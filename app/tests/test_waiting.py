@@ -61,6 +61,21 @@ class Waiting(unittest.TestCase):
         self.assertTrue(any("damaged" in x for x in found["problems"]))
         self.assertNotIn("options", found["conflicts"][0])
 
+    def test_skipped_is_neither_kept_nor_refused_and_can_be_taken_back(self):
+        av.save_topic(PAGE, "test", 0)
+        me = web_ui.profile
+        me.store({**me.load(), "entries": [{**me.entry("goal", "a"), "id": "1", "day": "2026-11-05"}]})
+        first = web_ui.waiting()["conflicts"][0]
+        for which in [{"id": "fact:1"}, {"matter": "Flat", "text": first["text"]}]:
+            web_ui.change({"do": "later", **which})
+        found = web_ui.waiting()
+        self.assertEqual((found["facts"], len(found["conflicts"]), found["put_off"]), (0, 1, [first]))
+        self.assertFalse(me.load()["entries"][0]["confirmed"])
+        web_ui.change({"do": "back", "id": "fact:1"})
+        self.assertEqual(web_ui.waiting()["facts"], 1)
+        me.change({"do": "confirm", "id": "1"})
+        self.assertIn("- a (as of 2026-11)", me.shared(me.load()))
+
     # Collection
 
     def chat(self, name, day, broken=False, scheduled=False, clock="timestamp"):

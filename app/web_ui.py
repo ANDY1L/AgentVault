@@ -481,6 +481,9 @@ def change(asked):
             data["settled"] = [x for x in data["settled"] if (x["matter"], x["text"]) != (matter, text)]
             if action == "settle":
                 data["settled"].insert(0, {"matter": matter, "text": text, "at": stamp, **({"dismissed": True} if asked.get("dismissed") is True else {})})
+        elif action in ("later", "back") and (id or matter and text):
+            key = id or "conflict:" + matter + "\n" + av.masked(text).strip()
+            data["later"] = [x for x in data.get("later", []) if x != key] + ([key] if action == "later" else [])
         elif action == "pick" and topic:
             data["picked"] = {"id": topic, "at": stamp}
         elif action == "unpick":
@@ -642,7 +645,9 @@ def waiting():
     status, own = av.read_json(av.VAULT / "index/status.json", {}), mine()
     settled = {(x["matter"], x["text"]) for x in own["settled"]}
     conflicts = [{"matter": t["name"], "kind": "conflict", "text": x} for t in av.load_topics() for x in points(av.topic_section(t["body"], "说法冲突")) if (t["name"], av.masked(x).strip()) not in settled]
-    result, damaged = {"facts": 0, "links": 0, "people": 0}, []
+    result, damaged, later = {"facts": 0, "links": 0, "people": 0}, [], set(own.get("later", []))
+    put_off = [c for c in conflicts if "conflict:" + c["matter"] + "\n" + av.masked(c["text"]).strip() in later]
+    conflicts = [c for c in conflicts if c not in put_off]
     try:
         offer(conflicts)
     except (ValueError, TypeError, KeyError, AttributeError):
@@ -650,16 +655,16 @@ def waiting():
     try:
         entries = profile.load()["entries"]
         sure = {e["id"] for e in entries if e["confirmed"]}
-        result["facts"] = len(entries) - len(sure)
-        result["links"] = len({x["entry"] for x in memory.load() if x["state"] == "suggested" and x["entry"] in sure})
+        result["facts"] = sum(not e["confirmed"] and "fact:" + e["id"] not in later for e in entries)
+        result["links"] = len({x["entry"] for x in memory.load() if x["state"] == "suggested" and x["entry"] in sure and "link:" + x["entry"] not in later})
     except ValueError as e:
         damaged.append(str(e))
     try:
-        result["people"] = sum(x["state"] == "suggested" for x in people.load())
+        result["people"] = sum(x["state"] == "suggested" and "who:" + x["id"] not in later for x in people.load())
     except ValueError as e:
         damaged.append(str(e))
     dates = len(life()["pending"]) + sum(not n["date"]["day"] or n["date"]["basis"] == "written" for n in av.load_notes())
-    return {**result, "conflicts": conflicts, "dates": dates, "problems": [*filter(None, [warning(status)]), *status.get("notices", []), *av.phone_refused(), *damaged], "folder": av.TOPICS}
+    return {**result, "conflicts": conflicts, "put_off": put_off, "later": sorted(later), "dates": dates, "problems": [*filter(None, [warning(status)]), *status.get("notices", []), *av.phone_refused(), *damaged], "folder": av.TOPICS}
 
 
 def meaning(q):

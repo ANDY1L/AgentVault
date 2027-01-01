@@ -57,6 +57,7 @@ CHAPTERS = [
 ]
 KEYS = {c[0] for c in CHAPTERS}
 PRIVATE = {c[0] for c in CHAPTERS if c[3]}
+CHANGING = {"now", "work", "body", "home", "money", "fun", "goal", "mind", "how"}  # what may no longer be so later
 changing = threading.Lock()
 last = None  # (token, data before the latest change, data after it): enough to undo that one change
 
@@ -81,13 +82,30 @@ def load():
     return {"entries": entries, "refused": refused}
 
 
+def dated(e):
+    """When it was said. For what changes with time, an AI is told that it held as of that month."""
+    if not e["day"]:
+        return ""
+    month = re.match(r"(\d{4})-(\d\d)", e["day"])
+    if month and e["chapter"] in CHANGING and not e.get("past"):
+        return L(f" (as of {month[1]}-{month[2]})", f"（截至 {month[1]} 年 {int(month[2])} 月）")
+    return L(f" ({e['day']})", f"（{e['day']}）")
+
+
+def kept(e):
+    """Confirmed now. Something that changes and has no date holds as of today."""
+    e["confirmed"] = True
+    if e["chapter"] in CHANGING and not e["day"]:
+        e["day"] = today()
+
+
 def shared(data):
     """The version an AI may read."""
     lines = [L("# About me", "# 关于我"), "", L("Confirmed by the user on the web page. This file is generated; edit it there. Background only: what the user says now comes first.", "用户在网页上逐条确认过的内容。本文件自动生成，请在网页里修改。只作背景，与用户现在说的冲突时，以现在说的为准。")]
     for key, en, zh, *_ in CHAPTERS:
         told = [e for e in data["entries"] if e["chapter"] == key and e["confirmed"] and not e["local"]]
         if told:
-            lines += ["", "## " + L(en, zh), "", *("- " + " ".join(e["text"].split()) + (L(f" ({e['day']})", f"（{e['day']}）") if e["day"] else "") + (L(" [was true then; no longer the case]", "（以前如此，现在变了）") if e.get("past") else "") for e in told)]
+            lines += ["", "## " + L(en, zh), "", *("- " + " ".join(e["text"].split()) + dated(e) + (L(" [was true then; no longer the case]", "（以前如此，现在变了）") if e.get("past") else "") for e in told)]
     return "\n".join(lines) + "\n"
 
 
@@ -295,7 +313,7 @@ def change(asked):
         elif action == "confirm":
             if not e["chapter"]:
                 raise ValueError(L("Choose a chapter.", "请选择章节。"))
-            e["confirmed"] = True
+            kept(e)
         elif action == "past":  # it was true then: kept as the past, with its own day
             if not e["chapter"]:
                 raise ValueError(L("Choose a chapter.", "请选择章节。"))
@@ -307,7 +325,7 @@ def change(asked):
             chosen = set(ids)
             for x in data["entries"]:
                 if x["id"] in chosen and x["chapter"]:
-                    x["confirmed"] = True
+                    kept(x)
         elif action == "local" and local is not None:
             e["local"] = local
         elif action == "remove":

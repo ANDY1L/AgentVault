@@ -67,7 +67,7 @@ class AboutMe(unittest.TestCase):
         self.assertNotIn("胶片", self.copy())
         self.ask(do="confirm", id=film["id"])
         self.ask(do="confirm", id=passport["id"])
-        self.assertIn("喜欢胶片摄影（2026-08-30）", self.copy())
+        self.assertIn("喜欢胶片摄影（截至 2026 年 8 月）", self.copy())
         self.assertNotIn("护照", self.copy())
         self.assertEqual(self.copy(), self.ask()["shared"])
         self.ask(do="local", id=passport["id"], local=False)
