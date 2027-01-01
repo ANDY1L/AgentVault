@@ -76,6 +76,15 @@ class Waiting(unittest.TestCase):
         me.change({"do": "confirm", "id": "1"})
         self.assertIn("- a (as of 2026-11)", me.shared(me.load()))
 
+    def test_a_clicked_ready_answer_is_not_passed_on_as_the_users_words(self):
+        av.save_topic(PAGE, "test", 0)
+        first = web_ui.waiting()["conflicts"][0]
+        web_ui.change({"do": "add", "matter": "Flat", "question": first["text"], "text": "It is 950.", "ready": True})
+        self.assertIn("not the user's own wording] It is 950.", web_ui.mine()["thoughts"][0]["text"])
+        told = av.resume("Flat")
+        self.assertIn("ready answer written by an AI; not the user's own wording", told)
+        self.assertIn("except entries marked as a ready answer", told)
+
     # Collection
 
     def chat(self, name, day, broken=False, scheduled=False, clock="timestamp"):

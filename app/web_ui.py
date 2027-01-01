@@ -461,6 +461,8 @@ def change(asked):
         if action in ("edit", "remove") and not thought:
             raise LookupError(L("This thought was not found. It may have been deleted.", "没有找到这条想法，可能已经删除。"))
         if action == "add":
+            if asked.get("ready") is True:  # a click on words an AI wrote: say so wherever the text goes
+                text = L("[Clicked a ready answer written by an AI; not the user's own wording] ", "［点选了 AI 备好的答案，不是用户原话］") + text
             id = secrets.token_hex(8)
             data["thoughts"].insert(0, {"id": id, "matter": matter, "question": question, "text": text, "at": stamp, "edited": "", **({"topic": topic} if topic else {})})
         elif action == "edit":

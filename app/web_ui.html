@@ -147,7 +147,7 @@ details>.md{padding:0 0 18px}
 .brief{display:flex;flex-wrap:wrap;gap:4px 24px;align-items:center;justify-content:space-between;padding:14px 0;border-top:1px solid var(--line)}
 .brief>div:first-child{flex:1 1 420px;min-width:0}.brief p{margin:0}.brief .ask{padding:4px 0;font-size:14px}
 .chip{display:inline-flex;align-items:center;gap:6px;background:var(--fill);border-radius:980px;padding:1px 4px 1px 12px;font-size:13px;margin:6px 6px 0 0}.chip button{border:0;background:none;cursor:pointer;padding:0 8px;color:var(--soft)}
-.answers{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}.answers .btn{text-align:start}
+.answers{display:flex;flex-direction:column;align-items:stretch;gap:8px;margin-top:14px}.answers .btn{text-align:start;border-radius:12px}
 dialog{width:min(640px,94vw);border:0;border-radius:18px;background:var(--panel);color:var(--ink);padding:34px 38px;box-shadow:0 20px 60px #0004}
 dialog::backdrop{background:#0006;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
 dialog h2{margin:0;font-size:28px}dialog ol{padding-left:22px}
@@ -628,7 +628,7 @@ async function todoPage(mine){
   offered = w.conflicts; shelved = w.put_off || [];
   const section = (id, title, about, body, n) => n ? `<section class="part" id="t-${id}"><h2>${title} <span class="soft">${n}</span></h2><p class="soft">${about}</p>${body}</section>` : "";
   view.innerHTML = `<h1>${T("To confirm", "待处理")}</h1><p class="soft">${T("Only you can decide these, and clicking is enough. Cross out what is wrong or skip it for now, then keep the rest of a group with one click. What you keep may be told to other AIs, unless it says this computer only.", "这些只有你能决定，点一下就行。先把不对的点掉、拿不准的跳过，再一键留下这一组其余的。留下的内容会告诉其他 AI，标了“只留本机”的除外。")}</p>${problems(w)}
-  ${section("conflicts", T("Records that disagree", "说法对不上"), T("Pick the answer that is right, or skip. The AI updates the topic page the next time you say \"hand over\".", "点对的那个答案。下次说“交接”时 AI 会据此改主题页。都不对就点“我来写”。"), `<div class="tiles">${w.conflicts.map((c, i) => choiceCard(c, i)).join("")}</div>`, w.conflicts.length)}
+  ${section("conflicts", T("Records that disagree", "说法对不上"), T("Pick the answer that is right, or skip. The ready answers were written by an AI: each button shows the whole sentence that will be recorded, marked as clicked. The AI updates the topic page the next time you say \"hand over\".", "点对的那个答案，拿不准就跳过。现成答案是 AI 写的，按钮上就是会记下的整句话，记录里会标明是点选的。下次说“交接”时 AI 会据此改主题页。都不对就点“我来写”。"), `<div class="tiles">${w.conflicts.map((c, i) => choiceCard(c, i)).join("")}</div>`, w.conflicts.length)}
   ${section("facts", T("What an AI concluded about you", "AI 总结的“关于我”"), T("Until you agree, other AIs are not told these. A matter tagged under an entry is a suggested link, kept along with its group.", "你点头之前，不会告诉其他 AI。条目下面标出的事是 AI 提议的关联，整组记下时一起记下。"), factGroups(w.unsure), w.unsure.length)}
   ${section("links", T("Suggested links", "AI 提议的关联"), T("You confirmed these facts. Cross out the matters they are not about.", "这些记忆你确认过了。把无关的事点掉。"), linkGroup(w.untied), w.untied.length)}
   ${section("who", T("People and places", "人物和地点"), T("An AI thinks these matter to you. Those you keep are drawn on the map of connections.", "AI 觉得这些和你有关。你留下的会画在关联图上。"), whoGroups(w.who), w.who.length)}
@@ -656,7 +656,7 @@ const whoGroups = list => Object.entries(NAMED).map(([kind, name]) => {
   return rows.length ? `<div class="card"><h3>${esc(name)}</h3>${rows.map(x => `<div class="brief"><div><p><a href="${whoLink(x)}">${esc(x.name)}</a> <span class="soft">${dots(x.note, x.matters.slice(0, 3).map(m => m.matter).join(T(", ", "、")))}</span></p></div><div class="links2"><button class="ask plain" data-who="refuse" data-was="suggested" data-id="${esc(x.id)}">${T("Not needed", "不需要")}</button>${later("who:" + x.id)}</div></div>`).join("")}${keepAll("who", rows.map(x => x.id), T(`Keep all ${rows.length} above`, `以上 ${rows.length} 个都留下`))}</div>` : "";
 }).join("");
 const later = key => `<button class="ask plain" data-later="${esc(key)}">${T("Skip", "跳过")}</button>`;
-const choiceCard = (c, i) => `<div class="fact"><p><strong>${esc(c.ask || T("Which is right?", "哪个对？"))}</strong></p><span class="soft"><a href="#/m/${E(c.matter)}">${esc(c.matter)}</a></span><details${c.options ? "" : " open"}><summary>${T("What the records say", "记录原文")}</summary><div class="md">${md(c.text, "knowledge/topics")}</div></details><div class="answers">${(c.options || []).map((o, j) => `<button class="btn" data-pick="${i}" data-option="${j}" title="${esc(o.answer)}">${esc(o.label)}</button>`).join("")}</div><div class="links2"><button class="ask plain" data-pick="${i}" data-option="write">${T("Write my own", "我来写")}</button><button class="ask plain" data-pick="${i}" data-option="later">${T("Skip", "跳过")}</button><button class="ask plain" data-pick="${i}" data-option="skip">${T("Not important", "不用管了")}</button></div></div>`;
+const choiceCard = (c, i) => `<div class="fact"><p><strong>${esc(c.ask || T("Which is right?", "哪个对？"))}</strong></p><span class="soft"><a href="#/m/${E(c.matter)}">${esc(c.matter)}</a></span><details${c.options ? "" : " open"}><summary>${T("What the records say", "记录原文")}</summary><div class="md">${md(c.text, "knowledge/topics")}</div></details><div class="answers">${(c.options || []).map((o, j) => `<button class="btn" data-pick="${i}" data-option="${j}">${esc(o.answer)}</button>`).join("")}</div><div class="links2"><button class="ask plain" data-pick="${i}" data-option="write">${T("Write my own", "我来写")}</button><button class="ask plain" data-pick="${i}" data-option="later">${T("Skip", "跳过")}</button><button class="ask plain" data-pick="${i}" data-option="skip">${T("Not important", "不用管了")}</button></div></div>`;
 const putOff = w => {
   const rows = [...(w.put_off || []).map((c, i) => [`data-back-conflict="${i}"`, c.matter + " · " + c.text]), ...w.skipped.map(([key, text]) => [`data-back="${esc(key)}"`, text])];
   return rows.length ? `<div class="card folds"><details id="put-off"><summary>${T(`Skipped (${rows.length})`, `跳过的 ${rows.length} 条`)}</summary>${rows.map(([how, text]) => `<div class="brief"><div><p>${esc(text)}</p></div><div class="links2"><button class="ask plain" ${how}>${T("Bring back", "拿回来")}</button></div></div>`).join("")}</details></div>` : "";
@@ -677,7 +677,7 @@ async function settle(c, option){
   if (option === "later") { await shelve("later", {matter: c.matter, text: c.text}); return; }
   if (option === "write") { compose({matter: c.matter, question: c.text, open: true, done: true}); return; }
   const o = option === "skip" ? null : c.options[option];
-  const made = o && await api("mine", {do: "add", matter: c.matter, question: c.text, text: o.answer}, true);
+  const made = o && await api("mine", {do: "add", matter: c.matter, question: c.text, text: o.answer, ready: true}, true);
   await api("mine", {do: "settle", matter: c.matter, text: c.text, dismissed: !o}, true);
   await refresh(); await redraw(); refreshBadge();
   toast(o ? T("Saved: " + o.label, "记下了：" + o.label) : T("Marked as not important", "已标为不用管"), async () => {
