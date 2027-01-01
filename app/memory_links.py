@@ -83,6 +83,9 @@ def change(asked):
             for x in here:
                 if x["state"] == "suggested":
                     x["state"] = "confirmed"
+        elif action == "suggested" and matter:  # takes back a confirmation
+            for x in here:
+                x["state"] = "suggested"
         elif action == "refuse" and matter:
             if not here:
                 raise LookupError(L("This link was not found.", "没有找到这条关联。"))

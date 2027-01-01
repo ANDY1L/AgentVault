@@ -35,6 +35,32 @@ class Waiting(unittest.TestCase):
         (self.vault / me.STORE).write_text("{broken")
         self.assertTrue(any("damaged" in x for x in web_ui.waiting()["problems"]))
 
+    def test_a_group_is_kept_at_once_and_the_past_stays_apart(self):
+        me = web_ui.profile
+        me.store({**me.load(), "entries": [{**me.entry("now", x), "id": x} for x in "abc"]})
+        token = me.change({"do": "confirm_many", "ids": ["a", "b"]})["undo"]
+        self.assertEqual([e["confirmed"] for e in me.load()["entries"]], [True, True, False])
+        me.change({"do": "undo", "id": token})
+        self.assertEqual(web_ui.waiting()["facts"], 3)
+        me.change({"do": "past", "id": "c"})
+        self.assertIn("- c [was true then; no longer the case]", me.shared(me.load()))
+        me.change({"do": "edit", "id": "c", "text": "d", "chapter": "now"})
+        self.assertNotIn("no longer the case", me.shared(me.load()))
+
+    def test_prepared_answers_are_offered_only_for_the_words_they_answer(self):
+        av.save_topic(PAGE, "test", 0)
+        choices = self.vault / web_ui.CHOICES
+        choices.parent.mkdir(parents=True, exist_ok=True)
+        option = {"label": "950", "answer": "It is 950."}
+        choices.write_text(json.dumps({"choices": [{"matter": "Flat", "text": "Rent: 900 in one chat, 950 in another", "ask": "Which rent?", "options": [option]}]}))
+        first, second = web_ui.waiting()["conflicts"]
+        self.assertEqual((first["ask"], first["options"]), ("Which rent?", [option]))
+        self.assertNotIn("options", second)
+        choices.write_text("{broken")
+        found = web_ui.waiting()
+        self.assertTrue(any("damaged" in x for x in found["problems"]))
+        self.assertNotIn("options", found["conflicts"][0])
+
     # Collection
 
     def chat(self, name, day, broken=False, scheduled=False, clock="timestamp"):

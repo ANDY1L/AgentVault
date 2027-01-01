@@ -623,12 +623,30 @@ def bundle(topic, detail="standard", about=""):
     return {"text": text, "skipped": skipped, "warnings": warnings}
 
 
+CHOICES = "knowledge/private/choices.json"  # answers an AI prepared, so that a conflict can be settled with one click
+
+
+def offer(conflicts):
+    """Attach the prepared answers to the conflicts they were written for. Changed wording gets none."""
+    same = lambda matter, text: (matter, av.masked(text).strip())
+    ready = {same(x["matter"], x["text"]): x for x in av.read_json(av.VAULT / CHOICES, {}).get("choices", [])}
+    for c in conflicts:
+        if x := ready.get(same(c["matter"], c["text"])):
+            options = [{"label": o["label"], "answer": o["answer"]} for o in x["options"]]
+            if options and all(isinstance(v, str) and v.strip() for o in options for v in o.values()):
+                c.update(ask=str(x["ask"]), options=options)
+
+
 def waiting():
     """What only the user can decide, for the first page. Facts and links themselves come from "about" and "links"."""
     status, own = av.read_json(av.VAULT / "index/status.json", {}), mine()
     settled = {(x["matter"], x["text"]) for x in own["settled"]}
     conflicts = [{"matter": t["name"], "kind": "conflict", "text": x} for t in av.load_topics() for x in points(av.topic_section(t["body"], "说法冲突")) if (t["name"], av.masked(x).strip()) not in settled]
     result, damaged = {"facts": 0, "links": 0, "people": 0}, []
+    try:
+        offer(conflicts)
+    except (ValueError, TypeError, KeyError, AttributeError):
+        damaged.append(L(f"The file of ready answers is damaged and was left alone: {CHOICES}", f"存放现成答案的文件损坏了，没有使用：{CHOICES}"))
     try:
         entries = profile.load()["entries"]
         sure = {e["id"] for e in entries if e["confirmed"]}
