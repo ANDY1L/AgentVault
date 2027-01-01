@@ -92,14 +92,16 @@ def search_knowledge(query, limit=8):
     if not ranked:
         return L(f"Nothing found about \"{query}\". Try a shorter word, or see the list with list_topics.", f"没有找到和“{query}”有关的内容。可以换个更短的词，或用 list_topics 看目录。")
     doubt = "" if ranked[0][0] else L(f"Not confident: nothing is specifically about \"{query}\"; the items below only mention it. Search again with another name. If you are still unsure, ask the user.\n\n", f"没有把握：没有专门讲“{query}”的内容，下面只是提到过它。换个叫法再搜一次，还不确定就问用户。\n\n")
-    lines = [entry(doc) + L("\n  Excerpt: ", "\n  摘录：") + " ".join(av.excerpt_of(doc["raw"], words).split())[:300] for *_, doc in ranked[:limit]]
+    lines = [entry(doc) + L("\n  Excerpt: ", "\n  摘录：") + " ".join(av.excerpt_of(doc["raw"], words, av.hide).split())[:300] for *_, doc in ranked[:limit]]
     more = L(f"\n\n{len(ranked) - limit} more are not shown.", f"\n\n还有 {len(ranked) - limit} 条没有显示。") if len(ranked) > limit else ""
     return av.hide(notice() + doubt + "\n".join(lines) + more)
 
 
 def read_document(id, offset=0):
     wanted = av.squeeze(id)
-    doc = next((d for d in documents() if av.squeeze(d["id"]) == wanted), None)
+    docs = documents()
+    # The lists cover numbers, so an ID that holds one is also known by its covered form.
+    doc = next((d for d in docs if av.squeeze(d["id"]) == wanted), None) or next((d for d in docs if av.squeeze(av.hide(d["id"])) == wanted), None)
     if not doc:
         raise ValueError(L("There is no such ID. Get one from search_knowledge or list_topics first.", "没有这个编号。请先用 search_knowledge 或 list_topics 取得编号。"))
     text = av.hide(doc["raw"])

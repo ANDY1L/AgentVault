@@ -22,8 +22,15 @@ SECRETS = {
     "npm_" + "b2" * 18: "b2b2b2b2",
     "sk-" + "c3" * 12: "c3c3c3c3",
     "IBAN GB82 WEST 1234 5698 7654 32": "WEST 1234",
+    '{"password": "hunter2abc"}': "hunter2abc",
+    "SECRET_KEY=" + "k9" * 10: "k9k9k9",
+    "token: " + "9f8e" * 8: "9f8e9f8e",
+    "Authorization: Basic " + "dXNlcjpwYXNz": "dXNlcjpw",
+    "postgres://u:" + "p@ssw0rd1@host.example/x": "ssw0rd1",
+    "mysql://u:" + "ab/cd9efg@host.example": "cd9efg",
+    "密码abc12345": "abc12345",
 }
-PLAIN = ["the password field (v2) is required", "password reset link", "token = os.environ['API_TOKEN']", "max_tokens: 4096", "see https://example.com:8080/a@b", "password managers help", "order AB12 CDEF 3456 7890"]
+PLAIN = ["密码SHA-256算法", "密码-2026-plan", "password 2FA-enabled login", "Bearer tokens-are-used-in-oauth2-flows", "http://localhost:3000/?to=a@b.example", "the password field (v2) is required", "password reset link", "token = os.environ['API_TOKEN']", "max_tokens: 4096", "see https://example.com:8080/a@b", "password managers help", "order AB12 CDEF 3456 7890"]
 
 
 class PrivacyReview(unittest.TestCase):
@@ -45,6 +52,22 @@ class PrivacyReview(unittest.TestCase):
         shown += [knowledge_mcp.read_document(d["id"]) for d in knowledge_mcp.documents()]
         for part in ["Hunter2xyz", "E12345678", "4111 1111"]:
             self.assertNotIn(part, "\n".join(shown))
+
+    def test_covered_ids_can_still_be_read(self):
+        av.save_topic("Topic: card 4111 1111 1111 1111\n\n" + BODY.format("x"), "codex", 0)
+        listed = knowledge_mcp.list_topics()
+        self.assertNotIn("4111 1111", listed)
+        shown = next(line.split("ID: ")[1] for line in listed.splitlines() if "ID: " in line)
+        self.assertIn("Current state", knowledge_mcp.read_document(shown))
+
+    def test_changing_a_waiting_rule_leaves_one_version_in_force(self):
+        self.say("r", "always water the garden at night", "never mind the night, water at dawn", "actually water at noon instead")
+        web_ui.change({"do": "rule", "id": av.learn("Water at night", "always water the garden at night", "codex")["id"], "yes": True})
+        av.learn("Water at dawn", "never mind the night, water at dawn", "codex", replace="R1")
+        av.learn("Water at noon", "actually water at noon instead", "codex", replace="R2")
+        self.assertEqual([(r["id"], r["instead_of"]) for r in web_ui.waiting()["rules"]], [("R3", "Water at night")])
+        web_ui.change({"do": "rule", "id": "R3", "yes": True})
+        self.assertEqual([r["rule"] for r in av.active_rules()], ["Water at noon"])
 
     def test_a_private_page_stays_private_when_renamed_by_hand(self):
         av.save_note(NOTE.format("Health", "Check", "knee"))

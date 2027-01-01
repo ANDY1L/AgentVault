@@ -228,13 +228,17 @@ NUMBERS = [re.compile(p, re.I) for p in [
     r"(?<![A-Z\d])(?:IOE\d{10}|N\d{10})(?!\d)",  # case and student record numbers
     LABELLED + r"[^\n\dA-Z]{0,12}(?:(?:number|no\.?|is|号码?|是|为)[^\n\dA-Z]{0,4}){0,3}(?!(?:19|20)\d\d[-/. ]?(?:0?[1-9]|1[0-2])(?!\d{3}))[A-Z]{0,3}\d(?:[ -]?\d){5,}",
     # Written without a colon: only something with a digit or a sign in it, so that ordinary words stay.
-    r"(?:密码|口令)[ \t]*(?=[!-~]*[\d!@#$%^&*])[!-~]{6,}",
-    r"\b(?:password|passwd|passcode)[ \t]+(?=[!-~]*[\d!@#$%^&*])(?![A-Za-z_]\w*[.(\[])[!-~]{6,}",
-    r"(?<=://)[^/\s:@\"'<>]*:(?![$<{*])[^/\s@\"'<>]+(?=@)",  # a password inside an address
-    r"(?<![A-Za-z])Bearer[ \t]+(?=[\w.~+/-]*\d)[\w.~+/-]{20,}=*",
-    r"(?:api[_-]?key|secret[_-]?access[_-]?key|(?:client|app)[_-]?secret|(?:access|auth|api|refresh)[_-]?token|_(?:SECRET|TOKEN|PASSWORD)\b)[\"']?[ \t]*[:=][ \t]*[\"']?(?=[A-Za-z_+/=-]*\d)[\w+/=-]{12,}",
+    r"(?:密码|口令)[ \t]+(?=[!-~]*[\d!@#$%^&*])[!-~]{6,}",
+    r"(?:密码|口令)(?=[A-Za-z0-9!@#$%^&*_]*\d)[A-Za-z0-9!@#$%^&*_]{6,}",
+    r"\b(?:password|passwd|passcode)[ \t]+(?=[!-~]*[\d!@#$%^&*])(?![A-Za-z_]\w*[.(\[])(?![A-Za-z0-9]+-[a-z]+(?![!-~]))[!-~]{6,}",
+    # A password inside an address, up to the last @. A port followed by a path is not one.
+    r"(?<=://)[^/\s:@\"'<>]*:(?![$<{*])(?!\d{1,5}(?:[/?#\s]|$))[^\s\"'<>]+(?=@[\w.-])",
+    r"Authorization[\"']?[ \t]*:[ \t]*[\"']?Basic[ \t]+[A-Za-z0-9+/=]{8,}",
+    r"\btoken[\"']?[ \t]*[:=][ \t]*[\"']?(?=[A-Za-z_-]*\d)[\w-]{20,}",
+    r"(?<![A-Za-z])Bearer[ \t]+(?![a-z]+(?:-[a-z0-9]+)+(?![\w.~+/-]))(?=[\w.~+/-]*\d)[\w.~+/-]{20,}=*",
+    r"(?:api[_-]?key|secret[_-]?access[_-]?key|(?:client|app)[_-]?secret|(?:access|auth|api|refresh)[_-]?token|_(?:SECRET|TOKEN|PASSWORD|KEY)\b)[\"']?[ \t]*[:=][ \t]*[\"']?(?=[A-Za-z_+/=-]*\d)[\w+/=-]{12,}",
     r"(?-i:(?<![A-Za-z0-9])[EG][A-HJ-NP-Z0-9]\d{7}(?![A-Za-z0-9]))",  # Chinese passport without a label
-    r"(?:密码|口令|password|passcode|passwd|\bPIN\b)\s*(?:(?:[:：=]|是|为)\s*[「“\"'`]?(?![A-Za-z_]\w*(?:\.\w+)+[\[(]|[A-Za-z_]\w*\(\))[!-~]{4,}|is\s+[「“\"'`]?(?=[!-~]*[\d!@#$%^&*])[!-~]{4,})"]]
+    r"(?:密码|口令|password|passcode|passwd|\bPIN\b)[\"']?\s*(?:(?:[:：=]|是|为)\s*[「“\"'`]?(?![A-Za-z_]\w*(?:\.\w+)+[\[(]|[A-Za-z_]\w*\(\))[!-~]{4,}|is\s+[「“\"'`]?(?=[!-~]*[\d!@#$%^&*])[!-~]{4,})"]]
 CARD = re.compile(r"(?<![\d.])\d(?:[ -]?\d){12,18}(?![\d.])")
 
 

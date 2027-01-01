@@ -608,7 +608,7 @@ async function readFacts(){
   const who = w.people ? (await api("people").catch(() => ({names: []}))).names.filter(x => !x.sure) : [];
   return {...w, who, unsure: all.filter(e => !e.confirmed), untied: all.filter(e => e.confirmed && ties[e.id]?.links.some(x => !x.sure))};
 }
-const ruleCard = r => `<div class="fact"><p><strong>${esc(r.rule)}</strong></p><p class="said2">${T("Your words", "你的原话")}「${esc(r.quote)}」</p><span class="soft">${dots(r.id, r.topic || T("everything", "所有事情"), r.by)}</span><div class="links2"><button class="ask plain" data-rule="${esc(r.id)}" data-yes="1">${T("Yes, keep it", "同意，以后照做")}</button><button class="ask plain" data-rule="${esc(r.id)}">${T("No", "不要")}</button></div></div>`;
+const ruleCard = r => `<div class="fact"><p><strong>${esc(r.rule)}</strong></p>${r.wrong ? `<p>${T("Past mistake: ", "曾经的错误：")}${esc(r.wrong)}</p>` : ""}${r.instead_of ? `<p>${T("Replaces: ", "会替换掉：")}${esc(r.instead_of)}</p>` : ""}<p class="said2">${T("Your words", "你的原话")}「${esc(r.quote)}」</p><span class="soft">${dots(r.id, r.topic || T("everything", "所有事情"), r.by)}</span><div class="links2"><button class="ask plain" data-rule="${esc(r.id)}" data-yes="1">${T("Yes, keep it", "同意，以后照做")}</button><button class="ask plain" data-rule="${esc(r.id)}">${T("No", "不要")}</button></div></div>`;
 document.addEventListener("click", async e => { const b = e.target.closest("[data-rule]"); if (!b) return; try { await api("mine", {do: "rule", id: b.dataset.rule, yes: !!b.dataset.yes}, true); await load(); redraw(); } catch (x) { toast(x.message); } });
 const problems = w => w.problems.map(x => `<p class="warn">${esc(x)}</p>`).join("");
 async function homeTodo(){

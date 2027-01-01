@@ -645,7 +645,8 @@ def waiting():
     except ValueError as e:
         damaged.append(str(e))
     dates = len(life()["pending"]) + sum(not n["date"]["day"] or n["date"]["basis"] == "written" for n in av.load_notes())
-    rules = [{k: r.get(k, "") for k in ["id", "rule", "topic", "quote", "by"]} for r in av.load_rules() if r.get("pending") and not r.get("retired")]
+    saved = av.load_rules()
+    rules = [{**{k: r.get(k, "") for k in ["id", "rule", "topic", "quote", "by", "wrong"]}, "instead_of": (old := av.in_force(saved, r.get("replaces"))) and old["rule"] or ""} for r in saved if r.get("pending") and not r.get("retired")]
     return {**result, "rules": rules, "conflicts": conflicts, "dates": dates, "problems": [*filter(None, [warning(status)]), *status.get("notices", []), *av.phone_refused(), *damaged], "folder": av.TOPICS}
 
 

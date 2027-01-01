@@ -150,7 +150,7 @@ Each save must state which version it is based on. If that version is out of dat
 
 ### Rules: quote required
 
-`learn` accepts a rule only with a user quote found in the original chats. Summaries do not count as evidence because an AI wrote them. Replaced and retired rules stay on record.
+`learn` accepts a rule only with a user quote found in the original chats. Summaries do not count as evidence because an AI wrote them. Replaced and retired rules stay on record. A new rule is not in force, and no agent is given it, until the user agrees to it on the web page.
 
 The check proves that the user said the words, not that the agent interpreted them correctly. The rules page therefore shows the quote and its source.
 
