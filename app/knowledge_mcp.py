@@ -26,7 +26,7 @@ def notice():
 
 def instructions():
     rules = [av.rule_line(r) for r in av.active_rules()]
-    always = av.masked(L("\n\nThe user's standing rules (please follow):\n", "\n\n用户的长期规则（请遵守）：\n") + "\n".join(rules)) if rules else ""
+    always = av.hide(L("\n\nThe user's standing rules (please follow):\n", "\n\n用户的长期规则（请遵守）：\n") + "\n".join(rules)) if rules else ""
     return always_text() + always
 
 
@@ -74,7 +74,7 @@ def list_topics():
     rules = [av.rule_line(r) for r in av.active_rules()]
     parts = [(L("The user's standing rules (please follow)", "用户的长期规则（请遵守）"), rules)] if rules else []
     parts += [(name, [entry(d) for d in docs if d["id"].startswith(prefix)] or [L("None", "无")]) for name, prefix in [(L("Topic pages", "主题页"), L("topics/", "主题页/")), (L("Conversation summaries", "对话总结"), L("summaries/", "总结/"))]]
-    return av.masked("\n\n".join(f"## {name}\n\n" + "\n".join(lines) for name, lines in parts))
+    return av.hide("\n\n".join(f"## {name}\n\n" + "\n".join(lines) for name, lines in parts))
 
 
 def search_knowledge(query, limit=8):
@@ -94,7 +94,7 @@ def search_knowledge(query, limit=8):
     doubt = "" if ranked[0][0] else L(f"Not confident: nothing is specifically about \"{query}\"; the items below only mention it. Search again with another name. If you are still unsure, ask the user.\n\n", f"没有把握：没有专门讲“{query}”的内容，下面只是提到过它。换个叫法再搜一次，还不确定就问用户。\n\n")
     lines = [entry(doc) + L("\n  Excerpt: ", "\n  摘录：") + " ".join(av.excerpt_of(doc["raw"], words).split())[:300] for *_, doc in ranked[:limit]]
     more = L(f"\n\n{len(ranked) - limit} more are not shown.", f"\n\n还有 {len(ranked) - limit} 条没有显示。") if len(ranked) > limit else ""
-    return notice() + doubt + "\n".join(lines) + more
+    return av.hide(notice() + doubt + "\n".join(lines) + more)
 
 
 def read_document(id, offset=0):
@@ -102,19 +102,19 @@ def read_document(id, offset=0):
     doc = next((d for d in documents() if av.squeeze(d["id"]) == wanted), None)
     if not doc:
         raise ValueError(L("There is no such ID. Get one from search_knowledge or list_topics first.", "没有这个编号。请先用 search_knowledge 或 list_topics 取得编号。"))
-    text = av.masked(doc["raw"])
+    text = av.hide(doc["raw"])
     if offset and offset >= len(text):
         raise ValueError(L(f"offset is beyond the end of the text ({len(text)}).", f"offset 超出全文长度（{len(text)}）。"))
     end = offset + PAGE
     more = L(f"\n\n[Not finished: {len(text)} characters in total. Continue with offset={end}]", f"\n\n［还没读完：全文 {len(text)} 字符，继续读请用 offset={end}］") if end < len(text) else ""
     topic = next((t for t in av.load_topics() if doc["id"].endswith("/" + t["path"].name) and doc["raw"] == t["raw"]), None)
     rules = [av.rule_line(r) for r in av.active_rules(topic)] if topic else []
-    for_it = av.masked(L("Rules for this topic only (please follow):\n", "只对这个主题有效的规则（请遵守）：\n") + "\n".join(rules) + "\n\n") if rules and not offset else ""
+    for_it = av.hide(L("Rules for this topic only (please follow):\n", "只对这个主题有效的规则（请遵守）：\n") + "\n".join(rules) + "\n\n") if rules and not offset else ""
     return notice() + for_it + text[offset:end] + more
 
 
 def summary_format():
-    return av.note_prompt() + L("\nThere is no need to output a code block for the user to copy this time. Pass the complete summary to save_summary, then tell the user which topic it was saved under.\n", "\n这次不用输出代码块给用户复制：写好后直接把完整总结交给 save_summary，再告诉用户存在哪个主题下。\n")
+    return av.hide(av.note_prompt()) + L("\nThere is no need to output a code block for the user to copy this time. Pass the complete summary to save_summary, then tell the user which topic it was saved under.\n", "\n这次不用输出代码块给用户复制：写好后直接把完整总结交给 save_summary，再告诉用户存在哪个主题下。\n")
 
 
 def save_summary(markdown):

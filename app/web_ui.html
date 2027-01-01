@@ -597,7 +597,7 @@ function home(){
 const TODO_BATCH = 12;
 let todoShown = {facts: TODO_BATCH, links: TODO_BATCH};
 const onTodo = () => /^#\/todo(\/|$)/.test(location.hash), onHome = () => /^#?\/?$/.test(location.hash);
-const todoCount = w => w.conflicts.length + w.facts + w.links + w.people;
+const todoCount = w => w.rules.length + w.conflicts.length + w.facts + w.links + w.people;
 const badge = w => { const n = todoCount(w); $("#todo-n").textContent = n || ""; return n; };
 const refreshBadge = () => api("waiting").then(badge).catch(() => {});
 async function readFacts(){
@@ -608,13 +608,15 @@ async function readFacts(){
   const who = w.people ? (await api("people").catch(() => ({names: []}))).names.filter(x => !x.sure) : [];
   return {...w, who, unsure: all.filter(e => !e.confirmed), untied: all.filter(e => e.confirmed && ties[e.id]?.links.some(x => !x.sure))};
 }
+const ruleCard = r => `<div class="fact"><p><strong>${esc(r.rule)}</strong></p><p class="said2">${T("Your words", "你的原话")}「${esc(r.quote)}」</p><span class="soft">${dots(r.id, r.topic || T("everything", "所有事情"), r.by)}</span><div class="links2"><button class="ask plain" data-rule="${esc(r.id)}" data-yes="1">${T("Yes, keep it", "同意，以后照做")}</button><button class="ask plain" data-rule="${esc(r.id)}">${T("No", "不要")}</button></div></div>`;
+document.addEventListener("click", async e => { const b = e.target.closest("[data-rule]"); if (!b) return; try { await api("mine", {do: "rule", id: b.dataset.rule, yes: !!b.dataset.yes}, true); await load(); redraw(); } catch (x) { toast(x.message); } });
 const problems = w => w.problems.map(x => `<p class="warn">${esc(x)}</p>`).join("");
 async function homeTodo(){
   const mine = turn, w = await readFacts().catch(e => ({failed: e.message})), box = $("#todo");
   if (mine !== turn || !box) return;
   if (w.failed) { box.innerHTML = `<p class="warn">${esc(w.failed)}</p>`; return; }
   const n = todoCount(w), first = w.conflicts.slice(0, 2).map(c => question(c, c.matter, w.folder, true)), few = [...[...w.unsure, ...w.untied].map(e => factCard(e)), ...w.who.map(whoCard)].slice(0, 3 - first.length);
-  box.innerHTML = problems(w) + (n ? `<div class="head"><h2>${T(`${n} to confirm`, `${n} 件等你确认`)}</h2><a class="btn" href="#/todo">${T("See all", "全部查看")}</a></div><div class="tiles">${first.join("")}${few.join("")}</div>` : "");
+  box.innerHTML = problems(w) + (n ? `<div class="head"><h2>${T(`${n} to confirm`, `${n} 件等你确认`)}</h2><a class="btn" href="#/todo">${T("See all", "全部查看")}</a></div><div class="tiles">${w.rules.slice(0, 2).map(ruleCard).join("")}${first.join("")}${few.join("")}</div>` : "");
 }
 async function todoPage(mine){
   const w = await readFacts();
@@ -623,6 +625,7 @@ async function todoPage(mine){
   const section = (id, title, about, body, n) => n ? `<section class="part" id="t-${id}"><h2>${title} <span class="soft">${n}</span></h2><p class="soft">${about}</p>${body}</section>` : "";
   const some = (kind, list) => `<div class="card">${list.slice(0, todoShown[kind]).map(factCard).join("")}</div>${list.length > todoShown[kind] ? `<p><button class="btn" data-more="${kind}">${T(`Show more (${list.length - todoShown[kind]} left)`, `再看一些（还有 ${list.length - todoShown[kind]} 条）`)}</button></p>` : ""}`;
   view.innerHTML = `<h1>${T("To confirm", "待处理")}</h1><p class="soft">${T("Only you can decide these. There is no hurry; whatever you leave stays here, and is not treated as fact.", "这些只有你能决定。不着急，没处理的会一直留在这里，也不会被当成事实。")}</p>${problems(w)}
+  ${section("rules", T("New standing rules", "新的长期规则"), T("An AI noted these. Other AIs follow them only after you agree.", "AI 记下的要求。你同意后，其他 AI 才会照做。"), `<div class="tiles">${w.rules.map(ruleCard).join("")}</div>`, w.rules.length)}
   ${section("conflicts", T("Records that disagree", "说法对不上"), T("Write down which one is right. The AI updates the topic page the next time you say \"hand over\".", "写下哪个是对的，下次说“交接”时 AI 会据此改主题页。不重要就点“不用管了”。"), `<div class="tiles">${w.conflicts.map(c => question(c, c.matter, w.folder, true)).join("")}</div>`, w.conflicts.length)}
   ${section("facts", T("What an AI concluded about you", "AI 总结的“关于我”"), T("Until you agree, other AIs are not told these.", "你点头之前，不会告诉其他 AI。"), some("facts", w.unsure), w.unsure.length)}
   ${section("links", T("Suggested links", "AI 提议的关联"), T("You confirmed these facts. Are they about the matters named below?", "这些记忆你确认过了。它们和下面标出的事有关吗？"), some("links", w.untied), w.untied.length)}

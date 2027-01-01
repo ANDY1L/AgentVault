@@ -77,7 +77,7 @@ def warning(status):
 def overview():
     status = av.read_json(av.VAULT / "index/status.json", {})
     return {"unsorted": av.unsorted(), "topics": [topic_item(t) for t in av.load_topics()], "notes": [note_item(n) for n in av.load_notes()],
-            "rules": [{k: r.get(k, "") for k in ["id", "rule", "date", "topic", "quote", "wrong", "by"]} for r in reversed(av.load_rules()) if not r.get("retired")],
+            "rules": [{k: r.get(k, "") for k in ["id", "rule", "date", "topic", "quote", "wrong", "by"]} for r in reversed(av.load_rules()) if not r.get("retired") and not r.get("pending")],
             "collected": av.local(status["finished_at"]) if status.get("finished_at") else "", "warning": warning(status), "cloud": av.cloud_note(status)}
 
 
@@ -446,6 +446,10 @@ def change(asked):
     if not isinstance(asked, dict):
         raise ValueError(L("The request has the wrong format.", "请求格式不对。"))
     action, id = asked.get("do"), field(asked, "id")
+    if action == "rule":
+        with writing:
+            av.confirm_rule(id, asked.get("yes") is True)
+        return {"id": id}
     matter, text, question = field(asked, "matter", 300), field(asked, "text"), field(asked, "question")
     topic = field(asked, "topic", 100)
     chosen = next((t for t in ideas()["topics"] if t["id"] == topic), None) if topic and action in ("pick", "finish") else None
@@ -641,7 +645,8 @@ def waiting():
     except ValueError as e:
         damaged.append(str(e))
     dates = len(life()["pending"]) + sum(not n["date"]["day"] or n["date"]["basis"] == "written" for n in av.load_notes())
-    return {**result, "conflicts": conflicts, "dates": dates, "problems": [*filter(None, [warning(status)]), *status.get("notices", []), *av.phone_refused(), *damaged], "folder": av.TOPICS}
+    rules = [{k: r.get(k, "") for k in ["id", "rule", "topic", "quote", "by"]} for r in av.load_rules() if r.get("pending") and not r.get("retired")]
+    return {**result, "rules": rules, "conflicts": conflicts, "dates": dates, "problems": [*filter(None, [warning(status)]), *status.get("notices", []), *av.phone_refused(), *damaged], "folder": av.TOPICS}
 
 
 def meaning(q):
