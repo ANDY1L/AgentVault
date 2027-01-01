@@ -403,7 +403,7 @@ if (ZH) {
 const $ = s => document.querySelector(s), view = $("#view"), E = encodeURIComponent;
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const store = {get(k){try{return localStorage.getItem(k)}catch{return null}}, set(k,v){try{localStorage.setItem(k,v)}catch{}}};
-let key = store.get("vault-key") || "", info = null, allChats = null, known = null, talks = [], thoughts = [], settled = [], sayings = null, turn = 0, ideas = {topics: [], picked: null, finished: []};
+let key = store.get("vault-key") || "", info = null, allChats = null, known = null, recent = [], talks = [], thoughts = [], settled = [], sayings = null, turn = 0, ideas = {topics: [], picked: null, finished: []};
 function takeKey(){
   if (!location.hash.startsWith("#key=")) return;
   key = location.hash.slice(5); store.set("vault-key", key);
@@ -527,25 +527,19 @@ const has = (text, q) => q.toLowerCase().split(/\s+/).every(w => text.toLowerCas
 async function refresh(){
   // A damaged topics file must not take the rest of the page with it.
   const [k, i] = await Promise.all([api("knowledge"), api("ideas").catch(e => ({topics: [], picked: null, finished: [], problem: e.message}))]);
-  ({matters: known, talks, thoughts, settled} = k); ideas = i;
+  ({matters: known, words: recent, talks, thoughts, settled} = k); ideas = i;
 }
 async function load(){
   [info, {chats: allChats}] = await Promise.all([api("overview"), api("chats"), refresh()]);
   $("#words").innerHTML = homeWords().map(wordLink).join("");
-  $("#known").innerHTML = [...new Set(known.flatMap(m => [m.name, ...m.keywords]))].map(w => `<option value="${esc(w)}">`).join("");
+  $("#known").innerHTML = [...new Set([...recent, ...known.map(m => m.name)])].map(w => `<option value="${esc(w)}">`).join("");
   refreshBadge();
   $("#collected").textContent = info.collected ? T("Last automatic save: ", "最近自动保存：") + info.collected : "";
 }
 /* Keyword pages. A matter is one thing the user keeps thinking about: its topic page plus its summaries. */
 const wordLink = w => `<a href="#/k/${E(w)}">${esc(w)}</a>`, matterLink = m => "#/m/" + E(m.name);
-function homeWords(){
-  // Words shared by several matters first, then the first ones of each recent matter, so no single matter fills the space.
-  const seen = new Map(), out = new Set();
-  for (const m of known) for (const w of m.keywords) seen.set(w, (seen.get(w) || 0) + 1);
-  for (const [w, n] of [...seen].sort((a, b) => b[1] - a[1])) if (n > 2 && out.size < 6) out.add(w);
-  for (let i = 0; i < 3; i++) for (const m of known) if (out.size < 18 && m.keywords[i] && m.keywords[i].length < 16) out.add(m.keywords[i]);
-  return [...out];
-}
+// The most recently used keywords; long ones would crowd the home page.
+const homeWords = () => recent.filter(w => w.length < 16).slice(0, 18);
 const KIND = {conflict: T("Two records disagree. Which is right?", "两处说法对不上，哪个对？"), open: T("Not settled", "还没想清楚"), unsure: T("Not worked out at the time", "当时没想明白"), next: T("Next step", "下一步"), undone: T("Not done yet", "还没做完")};
 let asks = [];
 const question = (o, name, folder, link) => { const c = o.kind === "conflict"; asks.push({text: o.text, name, conflict: c}); return `<div class="q"><div class="md">${md(o.text, folder)}</div><span class="soft">${link ? `<a href="#/m/${E(name)}">${esc(name)}</a> · ` : ""}${esc(KIND[o.kind])}</span><div class="links2"><button class="ask" data-ask="${asks.length - 1}">${T("Copy for an AI", "复制给 AI")}</button><button class="ask plain" data-answer="${asks.length - 1}">${c ? T("Say which is right", "写下哪个对") : T("Write a thought", "写下想法")}</button><button class="ask plain" data-settle="${asks.length - 1}">${c ? T("Does not matter", "不用管了") : T("Settled", "想清楚了")}</button></div></div>`; };
@@ -1087,7 +1081,7 @@ async function connections(mine){
   }
   const withWho = store.get("vault-map-who") !== "0", anyWho = who.length > 0;
   if (withWho) for (const x of who) { const to = x.matters.filter(m => names.has(m.matter)); if (!to.length || only && !x.sure) continue; const i = nodes.length; nodes.push({name: x.name, href: whoLink(x), r: 7, w: 46, h: 18, who: x}); for (const m of to) add(names.get(m.matter), i, NAMED[x.kind]); }
-  const shared = [...owners.values()].filter(x => x.at.length > 1).sort((a, b) => b.at.length - a.at.length), edges = [...links.values()], lines = edges.map((e, i) => ({e, i})).filter(({e}) => !(nodes[e.b].own && e.a < known.length));
+  const age = new Map(recent.map((w, i) => [w.toLowerCase(), i])), shared = [...owners.values()].filter(x => x.at.length > 1).sort((a, b) => age.get(a.w.toLowerCase()) - age.get(b.w.toLowerCase())), edges = [...links.values()], lines = edges.map((e, i) => ({e, i})).filter(({e}) => !(nodes[e.b].own && e.a < known.length));
   view.innerHTML = `<h1>${T("Connections", "关联图")}</h1><p class="soft" id="why">${T("Matters are joined when they share a keyword. Point at one to see why; click to open it.", "有共同关键词的事会连在一起。指向一件事，看它和谁有关；点击就能打开。")}${shownFacts.length ? T(" Small dots are entries of About me; hollow ones are not confirmed yet.", "小圆点是“关于我”的记忆，空心和虚线表示还没确认。") : ""}</p>${problem ? `<p class="warn">${esc(problem)}</p>` : ""}<div class="picks">${memory.entries.length ? `<label class="tick"><input type="checkbox" id="only"${only ? " checked" : ""}><span>${T("Only what I have confirmed", "只看我确认过的")}</span></label>` : ""}<label class="tick"><input type="checkbox" id="with-who"${withWho ? " checked" : ""}><span>${T("People, schools, companies and places", "显示人物、学校、公司、地点")}</span></label> <a href="#/who/new">${T("Add a name", "加一个名字")}</a>${anyWho ? "" : ` <span class="soft">${T("(none yet)", "（还没有）")}</span>`}</div><div class="graph"></div><h2>${T("Shared keywords", "共同的关键词")}</h2><div class="words">${shared.map(x => `<a href="#/k/${E(x.w)}">${esc(x.w)} ${x.at.length}</a>`).join("")}</div>`;
   const box = $(".graph"), W = Math.max(320, box.clientWidth), H = (W < 640 ? 900 : 700) + (shownFacts.length ? W < 640 ? 900 : 300 : 0), n = nodes.length, edge = i => Math.max(70, nodes[i].w + 6);
   $("#with-who").onchange = e => { store.set("vault-map-who", e.target.checked ? "1" : "0"); redraw(); };
@@ -1357,7 +1351,7 @@ document.addEventListener("click", async e => { const b = e.target.closest("[dat
 let picked = 0;
 function jumpTo(){
   const q = $("#j").value.trim().toLowerCase(), pages = [["#/", T("Home", "首页")], ["#/todo", T("To confirm", "待处理")], ["#/all", T("Everything", "所有事情")], ["#/ideas", T("Topics", "选题")], ["#/open", T("Keep thinking", "继续想")], ["#/time", T("Timeline", "时间线")], ["#/map", T("Connections", "关联图")], ["#/thoughts", T("My thoughts", "我的想法")], ["#/me", T("About me", "关于我")], ["#/sources", T("Sources", "原始资料")], ["#/chats", T("Original chats", "聊天原文")], ["#/rules", T("My rules", "我的规则")]];
-  const score = s => { const t = s.toLowerCase(); return t === q ? 3 : t.startsWith(q) ? 2 : t.includes(q) ? 1 : 0; }, words = [...new Set(known.flatMap(m => m.keywords))];
+  const score = s => { const t = s.toLowerCase(); return t === q ? 3 : t.startsWith(q) ? 2 : t.includes(q) ? 1 : 0; }, words = recent;
   const pick = (xs, name) => xs.map(x => [score(name(x)), x]).filter(x => x[0]).sort((a, b) => b[0] - a[0]).map(x => x[1]);
   const rows = q ? [...pick(known, m => m.name).slice(0, 6).map(m => [matterLink(m), m.name, T("Matter", "事情")]), ...pick(words, w => w).slice(0, 8).map(w => ["#/k/" + E(w), w, T("Keyword", "关键词")]), ...pick(ideas.topics, t => t.title).slice(0, 5).map(t => [ideaLink(t), t.title, T("Topic", "选题")]), ...pick(pages, p => p[1]).map(p => [...p, T("Page", "页面")]), ["#/k/" + E($("#j").value.trim()), $("#j").value.trim(), T("Search everywhere", "全部查找")], ["#/search/" + E($("#j").value.trim()), $("#j").value.trim(), T("In original chats", "在聊天原文里找")]]
     : [...[...known].sort((a, b) => b.starred - a.starred).slice(0, 6).map(m => [matterLink(m), m.name, T("Matter", "事情")]), ...pages.map(p => [...p, T("Page", "页面")])];
