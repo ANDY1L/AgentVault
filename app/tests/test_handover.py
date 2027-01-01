@@ -82,6 +82,29 @@ class Handover(unittest.TestCase):
                 self.assertNotIn(secret, text)
         self.assertIn("很长的经过周末体检", av.recall_notes("体检安排")[0])
 
+    def test_with_private_topics_only_a_full_copy_carries_chats_and_says_so(self):
+        av.keep_private("体检安排")
+        self.chat("钓鱼装备", ("user", "想买钓鱼竿"), ("assistant", "可以看碳素竿"))
+        with self.assertRaisesRegex(ValueError, "没有复制"):
+            av.recall_notes("钓鱼")
+        warnings = []
+        self.assertIn("碳素竿", av.recall_notes("钓鱼", detail="full", warnings=warnings)[0])
+        self.assertTrue(warnings)
+
+    def test_covering_numbers_leaves_code_and_timestamps(self):
+        for kept in ['password = request.form["password"]', "时间 1700000000004"]:
+            self.assertEqual(av.hide(kept), kept)
+        for covered in ["password: hunter2secret", "card 4111 1111 1111 1111"]:
+            self.assertIn("***", av.hide(covered))
+
+    def test_thoughts_from_the_web_page_are_covered(self):
+        path = self.vault / av.MINE
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"thoughts": [{"id": "t", "at": "2026-03-01", "matter": m, "question": "", "text": "露营 password: hunter2secret", "topic": ""} for m in ["露营", ""]]}, ensure_ascii=False), encoding="utf-8")
+        text = av.resume("露营")
+        self.assertIn("露营 password", text.replace("***", "password"))
+        self.assertNotIn("hunter2secret", text)
+
     def test_passwords_in_chat_titles_are_covered(self):
         self.chat("路由器 password: hunter2secret", ("user", "路由器怎么设置"))
         self.assertNotIn("hunter2secret", av.resume("路由器"))

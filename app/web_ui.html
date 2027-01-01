@@ -690,10 +690,11 @@ function ideaPage(id){
   view.querySelectorAll("[data-way]").forEach(b => b.onclick = () => write(t.questions[b.dataset.way]));
   $("#pick").onclick = async () => { if (done && !await save({do: "unfinish", topic: t.id})) return; if (await save(now ? {do: "unpick"} : {do: "pick", topic: t.id})) { await redraw(); toast(now ? T("Put down", "已放下") : T("It will wait for you on the home page", "已放到首页，随时可以接着想")); } };
   if (!done) $("#finish").onclick = async () => { if (await save({do: "finish", topic: t.id})) { await redraw(); toast(T("Marked as thought through", "已标为想过了"), async () => { if (await save({do: "unfinish", topic: t.id}) && (!now || await save({do: "pick", topic: t.id}))) redraw(); }); } };
+  let warn = [];
   $("#with").onclick = () => copy(async () => {
-    const said = t.quotes.map(q => `- ${q.day || ""} 「${q.text}」`).join("\n"), mine = own.map(x => `- ${x.at} ${x.question}\n  ${x.text}`).join("\n"), more = matter ? (await api("bundle", handover(matter))).text : "";
+    const said = t.quotes.map(q => `- ${q.day || ""} 「${q.text}」`).join("\n"), mine = own.map(x => `- ${x.at} ${x.question}\n  ${x.text}`).join("\n"), b = matter ? await api("bundle", handover(matter)) : null, more = b ? b.text : ""; warn = b ? b.warnings : [];
     return T(`I want to think about this: ${t.title}\n\n${t.why}\n\nWhat I said before:\n${said}\n\nQuestions to start from:\n${t.questions.map(q => "- " + q).join("\n")}\n`, `我想想一想这个问题：${t.title}\n\n${t.why}\n\n我以前说过：\n${said}\n\n可以从这些问题开始：\n${t.questions.map(q => "- " + q).join("\n")}\n`) + (mine ? T(`\nWhat I have written so far:\n${mine}\n`, `\n我已经写下的想法：\n${mine}\n`) : "") + T("\nPlease think along with me. Ask one question at a time and wait for my answer. Do not give me advice or a plan unless I ask. When I say I am done, sum up what I thought in my own words.\n", "\n请陪我想。一次只问一个问题，等我回答再继续。除非我开口要，不要给建议，也不要列计划。我说「想完了」的时候，用我自己的话总结我想到了什么。\n") + (more ? T("\nBackground:\n\n", "\n下面是背景：\n\n") + more : "");
-  }, T("Copied. Paste it into a new conversation", "已复制，去新对话里粘贴"));
+  }, () => warn.length ? warn.join(" ") : T("Copied. Paste it into a new conversation", "已复制，去新对话里粘贴"));
 }
 const thoughtCard = (t, inside) => `<article class="thought">${t.question ? `<blockquote>${esc(t.question)}</blockquote>` : ""}<pre>${esc(t.text)}</pre><span class="soft">${esc(t.at)}${t.from === "phone" ? T(" · phone", " · 手机") : ""}${t.edited ? T(" · edited", " · 改过") : ""}${!inside && t.topic && ideas.topics.some(i => i.id === t.topic) ? ` · <a href="#/ideas/${E(t.topic)}">${T("Topic", "选题")}</a>` : ""}${!inside && t.matter ? ` · <a href="#/m/${E(t.matter)}">${esc(t.matter)}</a>` : ""}</span><div class="links2"><button class="ask plain" data-edit="${esc(t.id)}">${T("Edit", "修改")}</button><button class="ask plain" data-remove="${esc(t.id)}">${T("Delete", "删除")}</button></div></article>`;
 /* Hidden on 2026-12-28 at the user's request until they decide how it should work. Set to true to show it again. */
@@ -1203,9 +1204,9 @@ function bindHandover(){
   if ($("#aboutme")) $("#aboutme").onchange = e => store.set("vault-about", e.target.checked ? "1" : "");
 }
 function copyWith(text, name){
-  let left = [];
-  copy(async () => { const b = await api("bundle", handover(name)); left = b.skipped; return (text ? T(`I want to keep thinking about this question, from "${name}":\n\n${text}\n\nThe background is below. First tell me briefly how I was thinking about it, then continue with me.\n\n`, `我想接着想这个问题（来自「${name}」）：\n\n${text}\n\n下面是背景。请先简短说说我之前是怎么想的，再陪我继续想。\n\n`) : "") + b.text; },
-    () => left.length ? T("Copied. Left out: ", "已复制。没有包含：") + left.join(T(", ", "、")) : T("Copied. Paste it into a new conversation", "已复制，去新对话里粘贴"));
+  let left = [], warn = [];
+  copy(async () => { const b = await api("bundle", handover(name)); left = b.skipped; warn = b.warnings; return (text ? T(`I want to keep thinking about this question, from "${name}":\n\n${text}\n\nThe background is below. First tell me briefly how I was thinking about it, then continue with me.\n\n`, `我想接着想这个问题（来自「${name}」）：\n\n${text}\n\n下面是背景。请先简短说说我之前是怎么想的，再陪我继续想。\n\n`) : "") + b.text; },
+    () => warn.length ? warn.join(" ") : left.length ? T("Copied. Left out: ", "已复制。没有包含：") + left.join(T(", ", "、")) : T("Copied. Paste it into a new conversation", "已复制，去新对话里粘贴"));
 }
 /* Everything the user writes goes through here, into a file of its own. */
 async function save(change){
@@ -1418,7 +1419,7 @@ async function doc(id, mine){
   <article class="doc md">${md(d.body, d.folder)}</article>${same.length ? `<h2>${T("Other summaries on this topic", "同一主题的其他总结")}</h2>${list(same.map(noteItem))}` : ""}`;
   bindHandover();
   $("#c1").onclick = () => copy(async () => `# ${d.title}\n\n${d.body}`, T("Copied", "已复制全文"));
-  if ($("#c2")) $("#c2").onclick = () => { let left = []; copy(async () => { const b = await api("bundle", handover(d.topic)); left = b.skipped; return b.text; }, () => left.length ? T("Copied. Left out: ", "已复制。没有包含：") + left.join(T(", ", "、")) : T("Copied. Paste it into a new conversation", "已复制，去新对话里粘贴")); };
+  if ($("#c2")) $("#c2").onclick = () => { let left = [], warn = []; copy(async () => { const b = await api("bundle", handover(d.topic)); left = b.skipped; warn = b.warnings; return b.text; }, () => warn.length ? warn.join(" ") : left.length ? T("Copied. Left out: ", "已复制。没有包含：") + left.join(T(", ", "、")) : T("Copied. Paste it into a new conversation", "已复制，去新对话里粘贴")); };
 }
 const WHO = {user: T("You", "你"), assistant: "AI", tool: T("Tool output", "工具记录"), system: T("System", "系统"), attachment: T("Attachment", "附件")};
 let showTools = false;

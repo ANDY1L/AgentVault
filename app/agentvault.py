@@ -2909,7 +2909,7 @@ def held_from_copies(query):
     hidden = [x for x in [*topics, *notes] if x["path"] in held]
     cited = {m for x in hidden for m in re.findall(r"transcripts/[\w-]+/[0-9a-f]+\.md", x["raw"])}
     came_from = {x["date"]["origin"].split("/")[0] for x in hidden if "date" in x and x["date"].get("origin")}
-    touched = any(matches(x["raw"], [query]) for x in hidden)
+    touched = any(matches(x["body"], [query]) for x in hidden)
     return held, names, cited | came_from, touched
 
 
@@ -2929,7 +2929,7 @@ def dialogue(conn, sid, limit):
     return said[::-1], left
 
 
-def recall_notes(query, max_chars=None, detail="standard", about=False):
+def recall_notes(query, max_chars=None, detail="standard", about=False, warnings=None):
     """Bundle what is saved about one matter into one text that any chat can be given: (text, included, left out).
 
     short: rules, where things stand, what is next. standard: topic pages and summaries.
@@ -2958,7 +2958,8 @@ def recall_notes(query, max_chars=None, detail="standard", about=False):
                     continue
                 said = [readable_title(conn, r), *(b for (b,) in conn.execute("SELECT body FROM messages WHERE session_id=? AND role IN ('user','assistant')", (r["id"],)))]
                 # A chat need not name the topic it is about: when the words also lead to something private, no chat goes along.
-                if touched or r["id"] in private_chats or r["transcript"] in private_chats or any(matches(x, [name]) for x in said for name in private):
+                # No program can tell every chat about a private matter, so only a full copy carries chats then.
+                if private and detail != "full" or touched or r["id"] in private_chats or r["transcript"] in private_chats or any(matches(x, [name]) for x in said for name in private):
                     private_left += 1
                 else:
                     chats.append(r)
@@ -2966,7 +2967,7 @@ def recall_notes(query, max_chars=None, detail="standard", about=False):
             kept_back.append(L(f"{private_left} chats that may touch a private topic", f"{private_left} 个可能涉及不公开主题的聊天"))
         if not (pages or found or chats):
             if kept_back:
-                raise ValueError(L("Nothing was copied: what matches is private and is not given to outside apps. To copy it anyway, use the exact name of that topic.", "没有复制：匹配到的内容属于不公开主题，不给外部 AI。确实要带上，请用那个主题的完整名字。"))
+                raise ValueError(L("Nothing was copied: what matches is private, or is a chat that may be. Chats go along only in a full copy while you have private topics. To copy a private topic, use its exact name.", "没有复制：匹配到的内容属于不公开主题，或是可能涉及它的聊天。设了不公开主题时，只有“完整”级别才带聊天原文。要复制某个不公开主题，请用它的完整名字。"))
             names = list(dict.fromkeys([t["name"] for t in topics] + topic_names()))
             raise ValueError(L(f"Nothing found about \"{query}\". ", f"没有找到和“{query}”有关的内容。") + (L("Topics: ", "现有主题：") + L(", ", "、").join(names) if names else L("No summaries have been saved yet.", "现在还没有存过任何总结。")))
 
@@ -3006,6 +3007,8 @@ def recall_notes(query, max_chars=None, detail="standard", about=False):
             head = L(f"# Chat: {title} ({r['tool']}, last {local(r['updated'])})", f"# 聊天原文：{title}（{r['tool']}，最后 {local(r['updated'])}）")
             head += L(f"\n({left} earlier messages are left out)", f"\n（更早的 {left} 条没有带上）") if left else ""
             add(title, "\n\n==========\n\n" + head + "\n\n" + "\n".join(said))
+            if private and warnings is not None and title in used and not warnings:
+                warnings.append(L("Read the chat text before you send it: you have private topics, and a chat can touch one without naming it.", "发送前请先看一下聊天原文：你设了不公开主题，聊天里可能不提名字就谈到它。"))
         skipped += [readable_title(conn, r) for r in chats[shown:]]
     if skipped:
         text += L("\n\n==========\n\n(Not included here: ", "\n\n==========\n\n（这次没有带上：") + L("; ", "；").join(clip(x, 60) for x in skipped[:20]) + L(". Ask me if you need them.)", "。需要的话让我补给你。）")
@@ -4106,13 +4109,13 @@ def resume(query="", cwd=None, detail="standard"):
             except ValueError as e:
                 own = str(e)
             if own:
-                out += [L("### Written by the user on the web page (the user's own words; where they are newer than the page, or answer a conflicting claim on it, go by them and update the page)", "### 用户自己在网页上写的（用户亲口说的；比这一页新的，或回答了上面“说法冲突”的，以这里为准，更新主题页时写进去）"), "", clip(masked(own), 4000), ""]
+                out += [L("### Written by the user on the web page (the user's own words; where they are newer than the page, or answer a conflicting claim on it, go by them and update the page)", "### 用户自己在网页上写的（用户亲口说的；比这一页新的，或回答了上面“说法冲突”的，以这里为准，更新主题页时写进去）"), "", clip(hide(own), 4000), ""]
             if detail == "short" or len(clip(t["body"], 10**9)) > TOPIC_LIMIT:
                 out += [L("**This page is not shown in full. Before updating it, open the file above and read all of it, or content will be lost.**", "**这一页没有显示完整。更新它之前，必须先打开上面的文件读全文，否则会丢内容。**"), ""]
         if len(pages) > 2:
             out += [L("Other topic pages that match (not shown; resume them by name): ", "还有这些主题页也匹配（没有展开，用它的名字再查）：") + L(", ", "、").join(f"{t['name']} ({t['path']})" for t in pages[2:]), ""]
         if loose:
-            out += [L("## Thoughts the user wrote on the web page that mention it", "## 用户在网页上写的、提到它的想法"), "", *(f"- {t['at']}" + (f" · {t['matter']}" if t["matter"] else "") + f"：{clip(masked(' '.join(t['text'].split())), 600)}" for t in loose), ""]
+            out += [L("## Thoughts the user wrote on the web page that mention it", "## 用户在网页上写的、提到它的想法"), "", *(f"- {t['at']}" + (f" · {t['matter']}" if t["matter"] else "") + f"：{clip(hide(' '.join(t['text'].split())), 600)}" for t in loose), ""]
         if query and not found["sure"] and (near := by_meaning(query, others=0, chats=0)["matters"]):
             out += [L("Topics with a similar meaning (a guess by a program; ask the user whether one of them is meant): ", "意思相近的主题（程序猜的，请先问用户是不是其中一个）：") + L(", ", "、").join(x["name"] for x in near), ""]
         if found["also"]:
@@ -4717,11 +4720,14 @@ def main():
             sys.stdout.write(note_prompt())
             return 0
         elif args.command == "recall":
-            text, used, skipped = recall_notes(args.query, detail=args.detail, about=args.about_me)
+            warnings = []
+            text, used, skipped = recall_notes(args.query, detail=args.detail, about=args.about_me, warnings=warnings)
             sys.stdout.write(text)
             print(L("Copied: ", "已取出：") + L(", ", "、").join(used), file=sys.stderr)
             if skipped:
                 print(L("Left out: ", "未包含：") + L(", ", "、").join(skipped), file=sys.stderr)
+            for warning in warnings:
+                print(warning, file=sys.stderr)
             return 0
         elif args.command == "language" and not args.chosen:
             print(language())

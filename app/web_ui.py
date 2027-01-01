@@ -616,10 +616,11 @@ def keyword(q):
 
 
 def bundle(topic, detail="standard", about=""):
-    text, _, skipped = av.recall_notes(topic, detail=detail, about=about == "1")
+    warnings = []
+    text, _, skipped = av.recall_notes(topic, detail=detail, about=about == "1", warnings=warnings)
     if added := av.own_on(topic):
         text += "\n\n==========\n\n" + av.hide(added) + "\n"
-    return {"text": text, "skipped": skipped}
+    return {"text": text, "skipped": skipped, "warnings": warnings}
 
 
 def waiting():
