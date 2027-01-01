@@ -527,7 +527,7 @@ const has = (text, q) => q.toLowerCase().split(/\s+/).every(w => text.toLowerCas
 async function refresh(){
   // A damaged topics file must not take the rest of the page with it.
   const [k, i] = await Promise.all([api("knowledge"), api("ideas").catch(e => ({topics: [], picked: null, finished: [], problem: e.message}))]);
-  ({matters: known, words: recent, talks, thoughts, settled} = k); ideas = i;
+  ({matters: known, words: recent = [], talks, thoughts, settled} = k); ideas = i;
 }
 async function load(){
   [info, {chats: allChats}] = await Promise.all([api("overview"), api("chats"), refresh()]);
