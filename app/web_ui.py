@@ -375,10 +375,33 @@ def by_day(note):
 
 
 def keywords(m):
-    words = [*(m["page"]["aliases"] if m["page"] else []), *(w for n in m["notes"] for w in av.split_names(n["fields"].get("关键词", "")))]
-    unique = {w.casefold(): w for w in reversed(words)}
-    unique.pop(m["name"].casefold(), None)
-    return list(reversed(unique.values()))
+    """{casefolded: (keyword, when last used)} of a matter, the latest first.
+
+    A keyword is used by the conversations whose summary has it. One that only the topic page has
+    counts as used when the matter was last talked about.
+    """
+    when = lambda n: (by_day(n), n["saved"])
+    notes = sorted(m["notes"], key=when, reverse=True)
+    found = {}
+    for n in notes:
+        for w in av.split_names(n["fields"].get("关键词", "")):
+            found.setdefault(w.casefold(), (w, when(n)))
+    if m["page"]:
+        latest = when(notes[0]) if notes else (m["page"]["updated"][:10], m["page"]["updated"])
+        for w in m["page"]["aliases"]:
+            found.setdefault(w.casefold(), (w, latest))
+    found.pop(m["name"].casefold(), None)
+    return dict(sorted(found.items(), key=lambda x: x[1][1], reverse=True))
+
+
+def recent_keywords(all):
+    """The keywords of every matter together, the most recently used first."""
+    found = {}
+    for m in all:
+        for key, (w, when) in keywords(m).items():
+            if key not in found or when > found[key][1]:
+                found[key] = (w, when)
+    return [w for w, _ in sorted(found.values(), key=lambda x: x[1], reverse=True)]
 
 
 MINE, mine = av.MINE, av.own_words  # what the user writes on the page
@@ -514,14 +537,14 @@ def matter_item(m, own=None):
     page, notes = m["page"], m["notes"]
     named = [n["category"] for n in notes if n["category"] != av.unsorted()]
     return {"name": m["name"], "category": named[0] if named else av.unsorted(), "summary": page["summary"] if page and page["summary"] else av.note_gist(notes[0]["body"]) or notes[0]["title"] if notes else "",
-            "time": max([*([page["updated"]] if page else []), *(n["saved"] for n in notes)], default=""), "keywords": keywords(m), "notes": len(notes), "open": [o for o in still_open(m) if av.masked(o["text"]).strip() not in settled],
+            "time": max([*([page["updated"]] if page else []), *(n["saved"] for n in notes)], default=""), "keywords": [w for w, _ in keywords(m).values()], "notes": len(notes), "open": [o for o in still_open(m) if av.masked(o["text"]).strip() not in settled],
             "related": page["related"] if page else [], "starred": m["name"] in own["stars"], "private": m["private"], "thoughts": sum(t["matter"] == m["name"] for t in own["thoughts"])}
 
 
 def knowledge():
     own, all = mine(), matters()
     talks = [{"day": n["date"]["day"], "end": n["date"]["end"], "when": n["date"]["label"], "basis": n["date"]["basis"], "saved": n["saved"], "matter": m["name"], "id": note_item(n)["id"], "title": n["title"], "gist": av.note_gist(n["body"]), "chat": n["date"]["chat"]} for m in all for n in m["notes"]]
-    return {"matters": sorted((matter_item(m, own) for m in all), key=lambda m: m["time"], reverse=True), "talks": talks, "thoughts": own["thoughts"], "settled": own["settled"]}
+    return {"matters": sorted((matter_item(m, own) for m in all), key=lambda m: m["time"], reverse=True), "words": recent_keywords(all), "talks": talks, "thoughts": own["thoughts"], "settled": own["settled"]}
 
 
 def quotes():
