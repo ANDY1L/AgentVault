@@ -163,6 +163,21 @@ python3 app/agentvault.py import-thread < thread-pages.json
 
 This requires the same computer, macOS user, and configuration folders. If any of those change, update the sources in `config/config.json` and enable collection again. It does not restore chats to a new account's sidebar or move subscriptions, credentials, or cloud permissions. Whether a model follows the entry point also depends on its tool settings and permissions. If it does not, ask it to read `START-HERE.md` in this folder.
 
+### Choose how much background to hand over
+
+| Level | What the new AI gets |
+| --- | --- |
+| short | Your standing rules, where things stand, and what is next |
+| standard (default) | Rules, the topic page and the summaries |
+| full | The same, and what you and the AI said in the chats |
+
+- **Codex, Claude Code and other agents that run commands**: say "continue X with full background", or run `resume 'X' --detail short|standard|full`. Their handover always includes the confirmed entries of "About me" that are not marked "this computer only".
+- **Web AIs**: pick the level next to "Copy for an AI" on the web page, or in `3 Copy summaries for another AI` (`recall 'X' --detail full`). "About me" is added only if you tick it (`--about-me`).
+- A copy says what it left out because of length. A private topic is left out of a copy unless you ask for it by its name. Passwords, keys, and document and card numbers that are recognized are covered; check the text before you paste it.
+- Gemini's local connection and folder copies such as Muse's get your rules, but not "About me" and not the chats.
+- **A second account** with its own folder (such as `CLAUDE_CONFIG_DIR` or `CODEX_HOME`) has to be added to `sources` in `config/config.json`. You are told when such a folder is found and not collected.
+- **Another agent with a global instructions file** (such as Gemini CLI): add `"extra_guidance": ["~/.gemini/GEMINI.md"]` to `config/config.json`, then run `python3 app/agentvault.py update-guidance`.
+
 ## Connect Gemini (Mac app)
 
 `app/knowledge_mcp.py` is a local MCP server that Gemini starts when needed. It provides summaries, topic pages, and your rules, and can add new summaries. It cannot change or delete anything, or read original chats, drafts, manual notes, or configuration. Text that Gemini reads is sent to Google.

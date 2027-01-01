@@ -32,7 +32,18 @@ case "$1" in
     print
     say "Topic or keyword: " "输入主题或关键词："
     read -r agentvault_query
-    if [[ -n "$agentvault_query" ]] && agentvault_text="$(vault recall "$agentvault_query")"; then
+    say "How much background? 1 short, 2 standard (press Return), 3 full with what was said: " "给多少背景？1 简短，2 标准（直接回车），3 完整（带聊天原话）："
+    read -r agentvault_level
+    case "$agentvault_level" in
+      1) agentvault_level=short ;;
+      3) agentvault_level=full ;;
+      *) agentvault_level=standard ;;
+    esac
+    say "Include About me? y or press Return for no: " "带上“关于我”吗？带请输入 y，直接回车则不带："
+    read -r agentvault_about
+    agentvault_flags=(--detail "$agentvault_level")
+    [[ "$agentvault_about" == [yY]* ]] && agentvault_flags+=(--about-me)
+    if [[ -n "$agentvault_query" ]] && agentvault_text="$(vault recall "$agentvault_query" $agentvault_flags)"; then
       print -rn -- "$agentvault_text" | pbcopy && line "Copied. Paste it into a new AI conversation." "已复制。到新的 AI 对话里粘贴即可。"
     else
       line "Nothing was copied." "没有复制任何内容。"
