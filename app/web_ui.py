@@ -484,6 +484,8 @@ def change(asked):
         if action in ("edit", "remove") and not thought:
             raise LookupError(L("This thought was not found. It may have been deleted.", "没有找到这条想法，可能已经删除。"))
         if action == "add":
+            if asked.get("ready") is True:  # a click on words an AI wrote: say so wherever the text goes
+                text = L("[Clicked a ready answer written by an AI; not the user's own wording] ", "［点选了 AI 备好的答案，不是用户原话］") + text
             id = secrets.token_hex(8)
             data["thoughts"].insert(0, {"id": id, "matter": matter, "question": question, "text": text, "at": stamp, "edited": "", **({"topic": topic} if topic else {})})
         elif action == "edit":
@@ -504,6 +506,9 @@ def change(asked):
             data["settled"] = [x for x in data["settled"] if (x["matter"], x["text"]) != (matter, text)]
             if action == "settle":
                 data["settled"].insert(0, {"matter": matter, "text": text, "at": stamp, **({"dismissed": True} if asked.get("dismissed") is True else {})})
+        elif action in ("later", "back") and (id or matter and text):
+            key = id or "conflict:" + matter + "\n" + av.masked(text).strip()
+            data["later"] = [x for x in data.get("later", []) if x != key] + ([key] if action == "later" else [])
         elif action == "pick" and topic:
             data["picked"] = {"id": topic, "at": stamp}
         elif action == "unpick":
@@ -646,25 +651,45 @@ def bundle(topic, detail="standard", about=""):
     return {"text": text, "skipped": skipped, "warnings": warnings}
 
 
+CHOICES = "knowledge/private/choices.json"  # answers an AI prepared, so that a conflict can be settled with one click
+
+
+def offer(conflicts):
+    """Attach the prepared answers to the conflicts they were written for. Changed wording gets none."""
+    same = lambda matter, text: (matter, av.masked(text).strip())
+    ready = {same(x["matter"], x["text"]): x for x in av.read_json(av.VAULT / CHOICES, {}).get("choices", [])}
+    for c in conflicts:
+        if x := ready.get(same(c["matter"], c["text"])):
+            options = [{"label": o["label"], "answer": o["answer"]} for o in x["options"]]
+            if options and all(isinstance(v, str) and v.strip() for o in options for v in o.values()):
+                c.update(ask=str(x["ask"]), options=options)
+
+
 def waiting():
     """What only the user can decide, for the first page. Facts and links themselves come from "about" and "links"."""
     status, own = av.read_json(av.VAULT / "index/status.json", {}), mine()
     settled = {(x["matter"], x["text"]) for x in own["settled"]}
     conflicts = [{"matter": t["name"], "kind": "conflict", "text": x} for t in av.load_topics() for x in points(av.topic_section(t["body"], "说法冲突")) if (t["name"], av.masked(x).strip()) not in settled]
-    result, damaged = {"facts": 0, "links": 0, "people": 0}, []
+    result, damaged, later = {"facts": 0, "links": 0, "people": 0}, [], set(own.get("later", []))
+    put_off = [c for c in conflicts if "conflict:" + c["matter"] + "\n" + av.masked(c["text"]).strip() in later]
+    conflicts = [c for c in conflicts if c not in put_off]
+    try:
+        offer(conflicts)
+    except (ValueError, TypeError, KeyError, AttributeError):
+        damaged.append(L(f"The file of ready answers is damaged and was left alone: {CHOICES}", f"存放现成答案的文件损坏了，没有使用：{CHOICES}"))
     try:
         entries = profile.load()["entries"]
         sure = {e["id"] for e in entries if e["confirmed"]}
-        result["facts"] = len(entries) - len(sure)
-        result["links"] = len({x["entry"] for x in memory.load() if x["state"] == "suggested" and x["entry"] in sure})
+        result["facts"] = sum(not e["confirmed"] and "fact:" + e["id"] not in later for e in entries)
+        result["links"] = len({x["entry"] for x in memory.load() if x["state"] == "suggested" and x["entry"] in sure and "link:" + x["entry"] not in later})
     except ValueError as e:
         damaged.append(str(e))
     try:
-        result["people"] = sum(x["state"] == "suggested" for x in people.load())
+        result["people"] = sum(x["state"] == "suggested" and "who:" + x["id"] not in later for x in people.load())
     except ValueError as e:
         damaged.append(str(e))
     dates = len(life()["pending"]) + sum(not n["date"]["day"] or n["date"]["basis"] == "written" for n in av.load_notes())
-    return {**result, "conflicts": conflicts, "dates": dates, "problems": [*filter(None, [warning(status)]), *status.get("notices", []), *av.phone_refused(), *damaged], "folder": av.TOPICS}
+    return {**result, "conflicts": conflicts, "put_off": put_off, "later": sorted(later), "dates": dates, "problems": [*filter(None, [warning(status)]), *status.get("notices", []), *av.phone_refused(), *damaged], "folder": av.TOPICS}
 
 
 def meaning(q):

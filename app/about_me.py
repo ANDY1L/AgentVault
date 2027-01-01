@@ -57,6 +57,7 @@ CHAPTERS = [
 ]
 KEYS = {c[0] for c in CHAPTERS}
 PRIVATE = {c[0] for c in CHAPTERS if c[3]}
+CHANGING = {"now", "work", "body", "home", "money", "fun", "goal", "mind", "how"}  # what may no longer be so later
 changing = threading.Lock()
 last = None  # (token, data before the latest change, data after it): enough to undo that one change
 
@@ -71,7 +72,7 @@ def load():
         saved = av.read_json(av.VAULT / STORE, {})
         entries = saved.get("entries", [])
         for e in entries:
-            if not (all(isinstance(e[k], str) for k in ["id", "chapter", "text", "source", "day", "quote", "basis"]) and (e["chapter"] in KEYS or not e["chapter"] and not e["confirmed"]) and isinstance(e.get("chat", ""), str) and all(isinstance(x, str) for x in e.get("refs", [])) and all(isinstance(e[k], bool) for k in ["confirmed", "local"]) and all(isinstance(o["day"], str) and isinstance(o["text"], str) for o in e["old"])):
+            if not (all(isinstance(e[k], str) for k in ["id", "chapter", "text", "source", "day", "quote", "basis"]) and (e["chapter"] in KEYS or not e["chapter"] and not e["confirmed"]) and isinstance(e.get("chat", ""), str) and isinstance(e.get("past", False), bool) and all(isinstance(x, str) for x in e.get("refs", [])) and all(isinstance(e[k], bool) for k in ["confirmed", "local"]) and all(isinstance(o["day"], str) and isinstance(o["text"], str) for o in e["old"])):
                 raise ValueError
         refused = saved.get("refused", [])
         if not all(isinstance(x, str) for x in refused):
@@ -81,13 +82,30 @@ def load():
     return {"entries": entries, "refused": refused}
 
 
+def dated(e):
+    """When it was said. For what changes with time, an AI is told that it held as of that month."""
+    if not e["day"]:
+        return ""
+    month = re.match(r"(\d{4})-(\d\d)", e["day"])
+    if month and e["chapter"] in CHANGING and not e.get("past"):
+        return L(f" (as of {month[1]}-{month[2]})", f"（截至 {month[1]} 年 {int(month[2])} 月）")
+    return L(f" ({e['day']})", f"（{e['day']}）")
+
+
+def kept(e):
+    """Confirmed now. Something that changes and has no date holds as of today."""
+    e["confirmed"] = True
+    if e["chapter"] in CHANGING and not e["day"]:
+        e["day"] = today()
+
+
 def shared(data):
     """The version an AI may read."""
     lines = [L("# About me", "# 关于我"), "", L("Confirmed by the user on the web page. This file is generated; edit it there. Background only: what the user says now comes first.", "用户在网页上逐条确认过的内容。本文件自动生成，请在网页里修改。只作背景，与用户现在说的冲突时，以现在说的为准。")]
     for key, en, zh, *_ in CHAPTERS:
         told = [e for e in data["entries"] if e["chapter"] == key and e["confirmed"] and not e["local"]]
         if told:
-            lines += ["", "## " + L(en, zh), "", *("- " + " ".join(e["text"].split()) + (L(f" ({e['day']})", f"（{e['day']}）") if e["day"] else "") for e in told)]
+            lines += ["", "## " + L(en, zh), "", *("- " + " ".join(e["text"].split()) + dated(e) + (L(" [was true then; no longer the case]", "（以前如此，现在变了）") if e.get("past") else "") for e in told)]
     return "\n".join(lines) + "\n"
 
 
@@ -276,7 +294,7 @@ def change(asked):
             last = None
             return {}
         e = next((e for e in data["entries"] if e["id"] == id), None)
-        if action in ("edit", "confirm", "remove", "local") and not e:
+        if action in ("edit", "confirm", "past", "remove", "local") and not e:
             raise LookupError(L("This entry was not found. It may have been deleted.", "没有找到这一条，可能已经删除。"))
         if action in ("add", "edit"):
             if not text:
@@ -290,11 +308,24 @@ def change(asked):
                 if e["confirmed"]:
                     e["old"].insert(0, {"day": e["day"], "text": e["text"]})
                 e.update(text=text, source="user", day=today(), quote="", basis="said")
+                e.pop("past", None)
             e.update(chapter=chapter, confirmed=True, **({} if local is None else {"local": local}))
         elif action == "confirm":
             if not e["chapter"]:
                 raise ValueError(L("Choose a chapter.", "请选择章节。"))
-            e["confirmed"] = True
+            kept(e)
+        elif action == "past":  # it was true then: kept as the past, with its own day
+            if not e["chapter"]:
+                raise ValueError(L("Choose a chapter.", "请选择章节。"))
+            e.update(confirmed=True, past=True)
+        elif action == "confirm_many":  # the ones the user saw listed, in one click that one undo takes back
+            ids = asked.get("ids")
+            if not isinstance(ids, list) or not all(isinstance(x, str) for x in ids):
+                raise ValueError(L("The request has the wrong format.", "请求格式不对。"))
+            chosen = set(ids)
+            for x in data["entries"]:
+                if x["id"] in chosen and x["chapter"]:
+                    kept(x)
         elif action == "local" and local is not None:
             e["local"] = local
         elif action == "remove":

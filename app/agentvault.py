@@ -4109,7 +4109,7 @@ def resume(query="", cwd=None, detail="standard"):
             except ValueError as e:
                 own = str(e)
             if own:
-                out += [L("### Written by the user on the web page (the user's own words; where they are newer than the page, or answer a conflicting claim on it, go by them and update the page)", "### 用户自己在网页上写的（用户亲口说的；比这一页新的，或回答了上面“说法冲突”的，以这里为准，更新主题页时写进去）"), "", clip(hide(own), 4000), ""]
+                out += [L("### Written by the user on the web page (the user's own words, except entries marked as a ready answer written by an AI, which the user only clicked; where they are newer than the page, or answer a conflicting claim on it, go by them and update the page)", "### 用户自己在网页上写的（用户亲口说的，标着“AI 备好的答案”的除外，那些是用户点选的 AI 原句；比这一页新的，或回答了上面“说法冲突”的，以这里为准，更新主题页时写进去）"), "", clip(hide(own), 4000), ""]
             if detail == "short" or len(clip(t["body"], 10**9)) > TOPIC_LIMIT:
                 out += [L("**This page is not shown in full. Before updating it, open the file above and read all of it, or content will be lost.**", "**这一页没有显示完整。更新它之前，必须先打开上面的文件读全文，否则会丢内容。**"), ""]
         if len(pages) > 2:
