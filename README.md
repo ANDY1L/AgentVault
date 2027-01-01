@@ -12,6 +12,14 @@ Automatically save your Codex and Claude Code chats on your own Mac, and let dif
 
 This is a personal project, provided as is. It supports macOS only. Messages are in English or Chinese; your own content can be in any language. To learn how it works and why, see the [design document](docs/DESIGN.md).
 
+## Screenshots
+
+The data in these pictures is made up.
+
+| Home | Timeline | Drag through the days |
+| --- | --- | --- |
+| ![Home page with a search box](docs/screenshots/home.en.png) | ![Timeline with one tile per month](docs/screenshots/timeline.en.png) | ![Timeline with the day in the middle shown in full](docs/screenshots/drag.en.png) |
+
 ## Read this before you use it
 
 - **It saves all of your chats.** That includes local Codex and Claude Code conversations, tool output, attachments, and some internal databases. Any password, key, or private detail that appeared in a chat stays in the archive as is. Text that looks like a key is masked when displayed, but not every key will be recognized.

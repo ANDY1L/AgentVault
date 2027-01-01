@@ -9,6 +9,9 @@
 /docs/*
 !/docs/DESIGN.md
 !/docs/DESIGN.zh.md
+!/docs/screenshots/
+/docs/screenshots/*
+!/docs/screenshots/*.png
 !/app/
 /app/*
 !/app/*.py
