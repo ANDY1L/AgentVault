@@ -94,7 +94,7 @@ class Handover(unittest.TestCase):
     def test_covering_numbers_leaves_code_and_timestamps(self):
         for kept in ['password = request.form["password"]', "时间 1700000000004"]:
             self.assertEqual(av.hide(kept), kept)
-        for covered in ["password: hunter2secret", "card 4111 1111 1111 1111"]:
+        for covered in ["password: Summer[2024]!", "password: hunter(2)pass", "password: hunter2secret", "card 4111 1111 1111 1111"]:
             self.assertIn("***", av.hide(covered))
 
     def test_thoughts_from_the_web_page_are_covered(self):

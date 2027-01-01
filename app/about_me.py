@@ -227,7 +227,7 @@ NUMBERS = [re.compile(p, re.I) for p in [
     r"(?<![\d-])\d{3}-\d{2}-\d{4}(?![\d-])",  # Social Security number
     r"(?<![A-Z\d])(?:IOE\d{10}|N\d{10})(?!\d)",  # case and student record numbers
     LABELLED + r"[^\n\dA-Z]{0,12}(?:(?:number|no\.?|is|号码?|是|为)[^\n\dA-Z]{0,4}){0,3}(?!(?:19|20)\d\d[-/. ]?(?:0?[1-9]|1[0-2])(?!\d{3}))[A-Z]{0,3}\d(?:[ -]?\d){5,}",
-    r"(?:密码|口令|password|passcode|passwd|\bPIN\b)\s*(?:(?:[:：=]|是|为)\s*[「“\"'`]?(?![A-Za-z_][\w.]*[\[(])[!-~]{4,}|is\s+[「“\"'`]?(?=[!-~]*[\d!@#$%^&*])[!-~]{4,})"]]
+    r"(?:密码|口令|password|passcode|passwd|\bPIN\b)\s*(?:(?:[:：=]|是|为)\s*[「“\"'`]?(?![A-Za-z_]\w*(?:\.\w+)+[\[(]|[A-Za-z_]\w*\(\))[!-~]{4,}|is\s+[「“\"'`]?(?=[!-~]*[\d!@#$%^&*])[!-~]{4,})"]]
 CARD = re.compile(r"(?<![\d.])\d(?:[ -]?\d){12,18}(?![\d.])")
 
 
