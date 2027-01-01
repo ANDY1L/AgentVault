@@ -593,7 +593,7 @@ function home(){
 }
 /* What only the user can decide: which of two records is right, and what an AI concluded or suggested. */
 const onTodo = () => /^#\/todo(\/|$)/.test(location.hash), onHome = () => /^#?\/?$/.test(location.hash);
-const todoCount = w => w.conflicts.length + w.facts + w.links + w.people;
+const todoCount = w => w.rules.length + w.conflicts.length + w.facts + w.links + w.people;
 const badge = w => { const n = todoCount(w); $("#todo-n").textContent = n || ""; return n; };
 const refreshBadge = () => api("waiting").then(badge).catch(() => {});
 async function readFacts(){
@@ -607,13 +607,15 @@ async function readFacts(){
   const skipped = [...unsure.filter(e => !open("fact", e)).map(e => ["fact:" + e.id, e.text]), ...untied.filter(e => !open("link", e)).map(e => ["link:" + e.id, e.text]), ...who.filter(x => !open("who", x)).map(x => ["who:" + x.id, x.name])];
   return {...w, skipped, who: who.filter(x => open("who", x)), unsure: unsure.filter(e => open("fact", e)), untied: untied.filter(e => open("link", e))};
 }
+const ruleCard = r => `<div class="fact"><p><strong>${esc(r.rule)}</strong></p>${r.wrong ? `<p>${T("Past mistake: ", "曾经的错误：")}${esc(r.wrong)}</p>` : ""}${r.instead_of ? `<p>${T("Replaces: ", "会替换掉：")}${esc(r.instead_of)}</p>` : ""}<p class="said2">${T("Your words", "你的原话")}「${esc(r.quote)}」</p><span class="soft">${dots(r.id, r.topic || T("everything", "所有事情"), r.by)}</span><div class="links2"><button class="ask plain" data-rule="${esc(r.id)}" data-yes="1">${T("Yes, keep it", "同意，以后照做")}</button><button class="ask plain" data-rule="${esc(r.id)}">${T("No", "不要")}</button></div></div>`;
+document.addEventListener("click", async e => { const b = e.target.closest("[data-rule]"); if (!b) return; try { await api("mine", {do: "rule", id: b.dataset.rule, yes: !!b.dataset.yes}, true); await load(); redraw(); } catch (x) { toast(x.message); } });
 const problems = w => w.problems.map(x => `<p class="warn">${esc(x)}</p>`).join("");
 async function homeTodo(){
   const mine = turn, w = await readFacts().catch(e => ({failed: e.message})), box = $("#todo");
   if (mine !== turn || !box) return;
   if (w.failed) { box.innerHTML = `<p class="warn">${esc(w.failed)}</p>`; return; }
   const n = todoCount(w), first = (offered = w.conflicts).slice(0, 2).map((c, i) => choiceCard(c, i)), few = [...[...w.unsure, ...w.untied].map(e => factCard(e)), ...w.who.map(whoCard)].slice(0, 3 - first.length);
-  box.innerHTML = problems(w) + (n ? `<div class="head"><h2>${T(`${n} to confirm`, `${n} 件等你确认`)}</h2><a class="btn" href="#/todo">${T("See all", "全部查看")}</a></div><div class="tiles">${first.join("")}${few.join("")}</div>` : "");
+  box.innerHTML = problems(w) + (n ? `<div class="head"><h2>${T(`${n} to confirm`, `${n} 件等你确认`)}</h2><a class="btn" href="#/todo">${T("See all", "全部查看")}</a></div><div class="tiles">${w.rules.slice(0, 2).map(ruleCard).join("")}${first.join("")}${few.join("")}</div>` : "");
 }
 async function todoPage(mine){
   const w = await readFacts();
@@ -622,6 +624,7 @@ async function todoPage(mine){
   offered = w.conflicts; shelved = w.put_off || [];
   const section = (id, title, about, body, n) => n ? `<section class="part" id="t-${id}"><h2>${title} <span class="soft">${n}</span></h2><p class="soft">${about}</p>${body}</section>` : "";
   view.innerHTML = `<h1>${T("To confirm", "待处理")}</h1><p class="soft">${T("Only you can decide these, and clicking is enough. Cross out what is wrong or skip it for now, then keep the rest of a group with one click. What you keep may be told to other AIs, unless it says this computer only.", "这些只有你能决定，点一下就行。先把不对的点掉、拿不准的跳过，再一键留下这一组其余的。留下的内容会告诉其他 AI，标了“只留本机”的除外。")}</p>${problems(w)}
+  ${section("rules", T("New standing rules", "新的长期规则"), T("An AI noted these. Other AIs follow them only after you agree.", "AI 记下的要求。你同意后，其他 AI 才会照做。"), `<div class="tiles">${w.rules.map(ruleCard).join("")}</div>`, w.rules.length)}
   ${section("conflicts", T("Records that disagree", "说法对不上"), T("Pick the answer that is right, or skip. The ready answers were written by an AI: each button shows the whole sentence that will be recorded, marked as clicked. The AI updates the topic page the next time you say \"hand over\".", "点对的那个答案，拿不准就跳过。现成答案是 AI 写的，按钮上就是会记下的整句话，记录里会标明是点选的。下次说“交接”时 AI 会据此改主题页。都不对就点“我来写”。"), `<div class="tiles">${w.conflicts.map((c, i) => choiceCard(c, i)).join("")}</div>`, w.conflicts.length)}
   ${section("facts", T("What an AI concluded about you", "AI 总结的“关于我”"), T("Until you agree, other AIs are not told these. A matter tagged under an entry is a suggested link, kept along with its group.", "你点头之前，不会告诉其他 AI。条目下面标出的事是 AI 提议的关联，整组记下时一起记下。"), factGroups(w.unsure), w.unsure.length)}
   ${section("links", T("Suggested links", "AI 提议的关联"), T("You confirmed these facts. Cross out the matters they are not about.", "这些记忆你确认过了。把无关的事点掉。"), linkGroup(w.untied), w.untied.length)}

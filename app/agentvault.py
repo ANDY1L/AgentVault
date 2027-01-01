@@ -3015,8 +3015,8 @@ def recall_notes(query, max_chars=None, detail="standard", about=False, warnings
     return hide(text) + "\n", used, skipped + kept_back
 
 
-def excerpt_of(text, words):
-    text = masked(text)  # before cutting: half a key no longer looks like one
+def excerpt_of(text, words, cover=None):
+    text = (cover or masked)(text)  # before cutting: half a key no longer looks like one
     at = min((x for w in words if (x := text.lower().find(w)) >= 0), default=0)
     return text[max(0, at-100):max(0, at-100)+450]
 
@@ -3095,7 +3095,7 @@ TOPICS = "knowledge/topics"
 TOPIC_FIELD = field_pattern("主题", "别名", "一句话", "适用", "相关主题", "更新时间", "更新者", "版本")
 TOPIC_SECTIONS = ["现状", "下一步"]
 TOPIC_LIMIT = 9000  # characters of a page that resume shows
-SECRET = re.compile(r"(?<![A-Za-z0-9])sk-(?:ant-|proj-|or-)?[\w-]{32,}|(?<![A-Za-z0-9])xai-[A-Za-z0-9]{32,}|(?<![A-Za-z0-9])xox[abprs]-[A-Za-z0-9-]{20,}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_\w{40,}|AKIA[0-9A-Z]{16}|AIza[\w-]{35}|-----BEGIN [A-Z ]*PRIVATE KEY-----(?:(?s:.{0,8000}?)-----END [A-Z ]*PRIVATE KEY-----|(?:\s|\\n|[A-Za-z0-9+/=]{16,}|[A-Za-z0-9+/]+={1,2})*)|eyJ[\w-]{15,}\.eyJ[\w-]{15,}\.|(?<![A-Za-z0-9])[sr]k_live_[A-Za-z0-9]{16,}")
+SECRET = re.compile(r"(?<![A-Za-z0-9])sk-(?:ant-|proj-|or-)?[\w-]{32,}|(?<![A-Za-z0-9])xai-[A-Za-z0-9]{32,}|(?<![A-Za-z0-9])xox[abprs]-[A-Za-z0-9-]{20,}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_\w{40,}|AKIA[0-9A-Z]{16}|AIza[\w-]{35}|-----BEGIN [A-Z ]*PRIVATE KEY-----(?:(?s:.{0,8000}?)-----END [A-Z ]*PRIVATE KEY-----|(?:\s|\\n|[A-Za-z0-9+/=]{16,}|[A-Za-z0-9+/]+={1,2})*)|eyJ[\w-]{15,}\.eyJ[\w-]{15,}\.|(?<![A-Za-z0-9])[sr]k_live_[A-Za-z0-9]{16,}|(?<![A-Za-z0-9])(?:hf_[A-Za-z0-9]{30,}|npm_[A-Za-z0-9]{36}|whsec_[A-Za-z0-9]{24,}|ya29\.[\w-]{30,}|sk-(?=[A-Za-z]*\d)[A-Za-z0-9]{20,})")
 
 
 def parse_topic(text):
@@ -3171,6 +3171,9 @@ def lost_entries(old, new):
 PRIVATE = "config/private-topics.json"  # not in config.json, which other commands write as a whole
 
 
+PRIVATE_PAGES = "config/private-pages.json"  # {file of a private page: the name it was marked by}
+
+
 def same_name(name):
     """One form for names that look alike: capitals, spaces and full-width letters make no difference."""
     return squeeze(unicodedata.normalize("NFKC", name)).casefold()
@@ -3182,6 +3185,31 @@ def private_names():
         # Serving everything because of a typing mistake would be the worse error.
         raise ValueError(L(f"{PRIVATE} must be a list of topic names.", f"{PRIVATE} 应为主题名的列表。"))
     return names
+
+
+def private_pages(topics):
+    """Files of private pages, remembered so that changing a page's name does not open it."""
+    marked = {same_name(x): x for x in private_names()}
+    try:
+        saved = read_json(VAULT / PRIVATE_PAGES, {})
+    except ValueError:
+        saved = None
+    if not isinstance(saved, dict) or not all(isinstance(x, str) for x in saved.values()):
+        raise ValueError(L(f"{PRIVATE_PAGES} is damaged.", f"{PRIVATE_PAGES} 损坏了。"))
+    kept = {file: marked[same_name(name)] for file, name in saved.items() if same_name(name) in marked}
+    kept |= {t["path"].name: marked[same_name(t["name"])] for t in topics if same_name(t["name"]) in marked}
+    if kept != saved:
+        try:
+            write_json(VAULT / PRIVATE_PAGES, kept)
+        except OSError:
+            pass  # written at the next look; a vault that cannot be written to is still not opened
+    return kept
+
+
+def renamed_private(topics):
+    """[(name it was marked by, name now)] for private pages that were renamed."""
+    files, marked = private_pages(topics), {same_name(x) for x in private_names()}
+    return [(files[t["path"].name], t["name"]) for t in topics if t["path"].name in files and same_name(t["name"]) not in marked]
 
 
 def by_matter(topics, notes):
@@ -3210,8 +3238,9 @@ def outside(topics, notes):
         return topics, notes
     if private & (nameless := {same_name("No topic"), same_name("未分类")}):
         private |= nameless  # summaries without a topic are called this, depending on the language
-    hidden = [t for t in topics if same_name(t["name"]) in private]
-    named = private | {same_name(a) for t in hidden for a in t["aliases"]}
+    files = private_pages(topics)
+    hidden = [t for t in topics if same_name(t["name"]) in private or t["path"].name in files]
+    named = private | {same_name(a) for t in hidden for a in [t["name"], *t["aliases"]]}
     under = {n["path"] for m in by_matter(topics, notes) if m["page"] in hidden for n in m["notes"]}
     return [t for t in topics if t not in hidden], [n for n in notes if n["path"] not in under and not named & {same_name(n["topic"]), same_name(n["fields"].get("主题", ""))}]
 
@@ -3243,6 +3272,8 @@ def keep_private(topic, undo=False):
         private, topics, notes = private_names(), load_topics(), load_notes()
         names = private if undo else [*(t["name"] for t in topics), *(n["topic"] for n in notes), *(n["fields"].get("主题") or n["topic"] for n in notes)]
         name = next((x for x in names if same_name(x) == same_name(topic)), None)
+        if name is None and undo:  # asked for by the new name of a renamed page
+            name = next((was for was, now in renamed_private(topics) if same_name(now) == same_name(topic)), None)
         if name is None:
             raise ValueError(L(f"There is no such topic: \"{topic}\". Topics: ", f"没有这个主题：“{topic}”。可选的主题：") + L(", ", "、").join(sorted(set(names))))
         write_json(VAULT / PRIVATE, [x for x in private if same_name(x) != same_name(name)] + ([] if undo else [name]))
@@ -3480,7 +3511,7 @@ def load_rules():
 def active_rules(topic=None):
     """Newest first. Without a topic: rules for everything. With one: only that topic's."""
     mine = {x.casefold() for x in [topic["name"], *topic["aliases"]]} if topic else {""}
-    return [r for r in reversed(load_rules()) if not r.get("retired") and r["topic"].casefold() in mine]
+    return [r for r in reversed(load_rules()) if not r.get("retired") and not r.get("pending") and r["topic"].casefold() in mine]
 
 
 def rule_line(r):
@@ -3502,7 +3533,7 @@ def rule_section():
 def write_rules(rules):
     write_json(VAULT / RULES, rules)
     lines = [L("# My rules", "# 我的规则"), "", L("Standing requests and corrections you gave to any agent. Other agents read them too. This page is generated; to change something, tell an agent.", "你对任何一个 agent 说过的长期要求和纠正，其他 agent 也会读到。本页自动生成；想改就告诉 agent。"), ""]
-    for title, group in [(L("Active", "现在有效"), [r for r in rules if not r.get("retired")]), (L("Retired", "已停用"), [r for r in rules if r.get("retired")])]:
+    for title, group in [(L("Active", "现在有效"), [r for r in rules if not r.get("retired") and not r.get("pending")]), (L("Retired", "已停用"), [r for r in rules if r.get("retired") and not r.get("refused")])]:
         lines += [f"## {title}", ""] + ([] if group else [L("None", "无"), ""])
         for r in reversed(group):
             lines += [f"### {r['id']} {r['rule']}", "", L(f"- Applies to: {r['topic'] or 'everything'}", f"- 适用：{r['topic'] or '所有事情'}"), L(f"- Your words: “{r['quote']}”", f"- 你的原话：「{r['quote']}」"), L(f"- Source: [{r['source']}]({relative_link(VAULT / r['source'].split('#')[0], (VAULT / N('rules_page')).parent)}{'#' + r['source'].split('#')[1] if '#' in r['source'] else ''})", f"- 出处：[{r['source']}]({relative_link(VAULT / r['source'].split('#')[0], (VAULT / N('rules_page')).parent)}{'#' + r['source'].split('#')[1] if '#' in r['source'] else ''})"), L(f"- Recorded: {r['date']} · {r['by']}", f"- 记录：{r['date']} · {r['by']}")]
@@ -3586,7 +3617,7 @@ def shared_files():
     files[N("shared_index")] = "\n".join(lines)
     if prompt_file().exists():
         files[N("shared_format")] = note_prompt()
-    return {name: masked(text) for name, text in files.items()}
+    return {name: hide(text) for name, text in files.items()}
 
 
 def share_copies():
@@ -3638,7 +3669,11 @@ def private_problems():
         unknown = unknown_private()
     except (OSError, ValueError) as e:
         return [str(e)]
-    return [L(f"Nothing is called \"{x}\" any more, although it is on the list of private topics. If the page was renamed, mark the new name.", f"不给外部应用读的名单里有“{x}”，但现在没有叫这个名字的内容。如果是改了名，请给新名字也加上标记。") for x in unknown]
+    try:
+        renamed = renamed_private(load_topics())
+    except (OSError, ValueError) as e:
+        return [str(e)]
+    return [L(f"The private page \"{was}\" is now called \"{now}\". It is still not given to outside apps. Mark the new name too, or run keep-private --undo \"{was}\" to open it.", f"不给外部应用读的“{was}”那一页现在叫“{now}”，仍然不给。请给新名字也加上标记；要放开就运行 keep-private --undo \"{was}\"。") for was, now in renamed] + [L(f"Nothing is called \"{x}\" any more, although it is on the list of private topics. If the page was renamed, mark the new name.", f"不给外部应用读的名单里有“{x}”，但现在没有叫这个名字的内容。如果是改了名，请给新名字也加上标记。") for x in unknown]
 
 
 def refresh_start():
@@ -3670,8 +3705,8 @@ def proven(said):
 def learn(rule, said, by, topic="", wrong="", replace=""):
     """Keep one standing rule or correction for every agent, backed by the user's own words."""
     rule, said, topic, wrong = (re.sub(r"\s+", " ", x or "").strip() for x in [rule, said, topic, wrong])
-    if not rule or len(rule) > 200:
-        raise ValueError(L("Not saved: write the rule as one sentence of at most 200 characters.", "没有保存：规则要写成一句话，不超过 200 字。"))
+    if not rule or len(rule) > 200 or len(wrong) > 200:
+        raise ValueError(L("Not saved: write the rule as one sentence of at most 200 characters, and the past mistake in no more.", "没有保存：规则要写成一句话，不超过 200 字；曾经的错误也一样。"))
     if SECRET.search(" ".join([rule, said, wrong])):
         raise ValueError(L("Not saved: the content contains text that looks like a key or token.", "没有保存：内容里有像密钥或令牌的文字。"))
     if topic:
@@ -3685,15 +3720,45 @@ def learn(rule, said, by, topic="", wrong="", replace=""):
         old = next((r for r in rules if r["id"] == replace), None)
         if replace and (not old or old.get("retired")):
             raise ValueError(L(f"Not saved: there is no active rule {replace}.", f"没有保存：没有正在生效的规则 {replace}。"))
+        # Changing a rule that still waits changes the same older rule that it was going to change.
+        target = old.get("replaces") if old and old.get("pending") else old["id"] if old else None
         for r in rules:
-            if r is not old and not r.get("retired") and r["topic"] == topic and difflib.SequenceMatcher(None, squeeze(r["rule"]), squeeze(rule), autojunk=False).ratio() >= 0.75:
+            if r is not old and r["id"] != target and not r.get("retired") and r["topic"] == topic and difflib.SequenceMatcher(None, squeeze(r["rule"]), squeeze(rule), autojunk=False).ratio() >= 0.75:
                 raise ValueError(L(f"Not saved: a very similar rule exists, {r['id']}: {r['rule']}. If it means the same, there is no need to record it; to change it, add --replace {r['id']}.", f"没有保存：已经有很像的规则 {r['id']}：{r['rule']}。意思一样就不用再记；要修改就加 --replace {r['id']}。"))
-        new = {"id": f"R{len(rules) + 1}", "rule": rule, "quote": said.strip("「」"), "source": source, "topic": topic, "wrong": wrong, "by": by, "date": dt.date.today().isoformat()}
-        if old:
+        new = {"pending": True, **({"replaces": target} if target else {}), "id": f"R{len(rules) + 1}", "rule": rule, "quote": said.strip("「」"), "source": source, "topic": topic, "wrong": wrong, "by": by, "date": dt.date.today().isoformat()}
+        if old and old.get("pending"):
             old["retired"] = L(f"{new['date']} replaced by {new['id']}", f"{new['date']} 被 {new['id']} 取代")
         write_rules([*rules, new])
     remark = refresh_start()
-    return {"message": L(f"Remembered {new['id']}: {rule}\nEvery agent will see it the next time it reads the entry page.", f"已记住 {new['id']}：{rule}\n所有 agent 下次读入口时都会看到。") + (L(f"\nThe earlier rule {old['id']} is retired.", f"\n原来的 {old['id']} 已停用。") if old else "") + L("\nTell the user what you recorded.", "\n请告诉用户你记了什么。") + remark, "path": str(VAULT / N("rules_page"))}
+    return {"message": L(f"Noted {new['id']}: {rule}\nOther agents do not get it until the user agrees to it on the \"To confirm\" page of the web page.", f"已记下 {new['id']}：{rule}\n要用户在网页的“待处理”页点同意后，其他 agent 才会看到。") + (L(f"\nUntil then {old['id']} stays in force.", f"\n在那之前 {old['id']} 照旧有效。") if old else "") + L("\nTell the user what you recorded, follow it in this chat, and ask them to confirm it there.", "\n请告诉用户你记了什么，本次对话照做，并请用户去那里确认。") + remark, "path": str(VAULT / N("rules_page")), "id": new["id"]}
+
+
+def in_force(rules, rule_id):
+    """The rule that now stands where this one stood, if any."""
+    by_id, seen = {r["id"]: r for r in rules}, set()
+    while (r := by_id.get(rule_id)) and r.get("replaced_by") and rule_id not in seen:
+        seen.add(rule_id)
+        rule_id = r["replaced_by"]
+    return r if r and not r.get("retired") else None
+
+
+def confirm_rule(rule_id, yes):
+    """The user's answer on the web page to a rule that an agent noted."""
+    with notes_lock():
+        rules = load_rules()
+        new = next((r for r in rules if r["id"] == rule_id and r.get("pending") and not r.get("retired")), None)
+        if not new:
+            raise LookupError(L("This rule is not waiting any more.", "这条规则已经不在等待确认了。"))
+        today = dt.date.today().isoformat()
+        if yes:
+            del new["pending"]
+            if old := in_force(rules, new.get("replaces")):
+                old["retired"], old["replaced_by"] = L(f"{today} replaced by {rule_id}", f"{today} 被 {rule_id} 取代"), rule_id
+        else:
+            new["refused"] = True
+            new["retired"] = L(f"{today} the user said no on the web page", f"{today} 用户在网页上没有同意")
+        write_rules(rules)
+    return refresh_start()
 
 
 def forget_rule(rule_id, said):

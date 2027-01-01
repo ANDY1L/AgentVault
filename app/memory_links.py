@@ -135,8 +135,12 @@ def main():
     os.umask(0o077)
     try:
         if args.command == "list":
-            for e in me.load()["entries"]:
-                print(e["id"], e["chapter"] or "-", " ".join(e["text"].split()), sep="\t")
+            entries = me.load()["entries"]
+            for e in entries:
+                if not e["local"]:
+                    print(e["id"], e["chapter"] or "-", " ".join(e["text"].split()), sep="\t")
+            if left := sum(e["local"] for e in entries):
+                print(L(f"({left} entries kept on this computer are not listed.)", f"（{left} 条“只留本机”的没有列出。）"))
             print("\n" + L("Matters:", "事情："), *sorted(set(names().values())), sep="\n")
             return 0
         r = suggest(Path(args.file).expanduser().read_text(encoding="utf-8"), args.by)

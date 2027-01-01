@@ -142,7 +142,7 @@ python3 app/agentvault.py resume 'travel plan'
 - **Topic pages** (`knowledge/topics/`): one page per subject, with the current state, decisions, and next steps. Say "hand over" or "update the vault" to update them.
 - **No lost updates**: if two agents update a page at once, the later one must read and merge the new version first. Older versions are kept.
 - **Your own words are protected**: an update that changes or removes the "My notes" section is rejected. Dropped content is pointed out.
-- **Correct once, applied everywhere**: say "remember, from now on…" to any agent, and the rule is shared with all of them. It is saved only if your original words can be found in a chat.
+- **Correct once, applied everywhere**: say "remember, from now on…" to any agent, and the rule is shared with all of them. It is noted only if your original words can be found in a chat, and other agents follow it after you agree on the "To confirm" page of the web page.
 - **Quotes are checked**: quotes and message numbers on a topic page are looked up in the chats, with a warning if they are not found.
 - **Uncertain results say so**: passing mentions are listed separately and marked "Not confident".
 - **Missing data is reported**: you get a warning if a chat folder cannot be read or nothing has been collected for over a day.
@@ -193,7 +193,7 @@ The first line of the script points to Homebrew's Python 3.13. Change it if your
 
 ### Keep a topic from Gemini and Muse
 
-Tell Codex or Claude Code "do not let outside AI apps read this topic", or run `python3 app/agentvault.py keep-private --topic 'topic name'`. The topic page and its summaries are then no longer listed, found, or served to Gemini, and they are removed from the folder copy described below. Nothing is deleted from the vault, and you still see everything. `--undo` allows reading again.
+Tell Codex or Claude Code "do not let outside AI apps read this topic", or run `python3 app/agentvault.py keep-private --topic 'topic name'`. The topic page and its summaries are then no longer listed, found, or served to Gemini, and they are removed from the folder copy described below. Nothing is deleted from the vault, and you still see everything. `--undo` allows reading again. A private page stays private if you rename it by hand. Passwords and numbers of documents and cards are covered in what outside apps get, but only in the ways of writing that the program knows.
 
 This does not cover other topics that mention the same matter, or a new summary saved under a different topic name. If you rename a topic page by hand, mark the new name; the status page reminds you. Copy folders that you used before are not cleaned up. Codex and Claude Code can still read the whole vault. What an app has already read cannot be taken back.
 

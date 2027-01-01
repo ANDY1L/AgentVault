@@ -303,6 +303,7 @@ class ArchiveIntegration(unittest.TestCase):
         self.jsonl(self.claude / "projects/test/r/subagents/s.jsonl", [{"type": "user", "sessionId": "r", "message": {"role": "user", "content": "子任务里 AI 写的要求"}}])
         # Not collected yet: learn picks up what was just said.
         self.assertIn("R1", av.learn("回答用中文，少用术语", "以后回答都用中文", "codex", wrong="满是英文缩写")["message"])
+        av.confirm_rule("R1", True)
         for said in ["用户从没说过这句话", "子任务里 AI 写的要求", "中文"]:
             with self.assertRaisesRegex(ValueError, "没有保存"):
                 av.learn("另一条完全不同的规则", said, "codex")
@@ -312,12 +313,14 @@ class ArchiveIntegration(unittest.TestCase):
         self.assertIn("R1 回答用中文", start.read_text())
         self.assertIn("满是英文缩写", start.read_text())
         av.learn("回答只用平实的中文", "以后回答都用中文，不要用术语", "claude-code", replace="R1")
+        av.confirm_rule("R2", True)
         self.assertNotIn("R1 回答用中文", start.read_text())
         self.assertTrue(av.load_rules()[0]["retired"].startswith(str(av.dt.date.today().year)))
         av.save_topic("主题: 买车\n\n## 现状\n无\n\n## 下一步\n无", "codex", 0)
         with self.assertRaisesRegex(ValueError, "没有主题"):
             av.learn("价格写人民币", "价格要写人民币", "codex", topic="旅行")
         av.learn("价格写人民币", "价格要写人民币", "codex", topic="买车")
+        av.confirm_rule("R3", True)
         self.assertNotIn("价格写人民币", start.read_text())
         self.assertIn("价格写人民币", av.resume("买车"))
         with self.assertRaisesRegex(ValueError, "找不到"):

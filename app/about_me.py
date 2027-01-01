@@ -245,7 +245,18 @@ NUMBERS = [re.compile(p, re.I) for p in [
     r"(?<![\d-])\d{3}-\d{2}-\d{4}(?![\d-])",  # Social Security number
     r"(?<![A-Z\d])(?:IOE\d{10}|N\d{10})(?!\d)",  # case and student record numbers
     LABELLED + r"[^\n\dA-Z]{0,12}(?:(?:number|no\.?|is|号码?|是|为)[^\n\dA-Z]{0,4}){0,3}(?!(?:19|20)\d\d[-/. ]?(?:0?[1-9]|1[0-2])(?!\d{3}))[A-Z]{0,3}\d(?:[ -]?\d){5,}",
-    r"(?:密码|口令|password|passcode|passwd|\bPIN\b)\s*(?:(?:[:：=]|是|为)\s*[「“\"'`]?(?![A-Za-z_]\w*(?:\.\w+)+[\[(]|[A-Za-z_]\w*\(\))[!-~]{4,}|is\s+[「“\"'`]?(?=[!-~]*[\d!@#$%^&*])[!-~]{4,})"]]
+    # Written without a colon: only something with a digit or a sign in it, so that ordinary words stay.
+    r"(?:密码|口令)[ \t]+(?=[!-~]*[\d!@#$%^&*])[!-~]{6,}",
+    r"(?:密码|口令)(?=[A-Za-z0-9!@#$%^&*_]*\d)[A-Za-z0-9!@#$%^&*_]{6,}",
+    r"\b(?:password|passwd|passcode)[ \t]+(?=[!-~]*[\d!@#$%^&*])(?![A-Za-z_]\w*[.(\[])(?![A-Za-z0-9]+-[a-z]+(?![!-~]))[!-~]{6,}",
+    # A password inside an address, up to the last @. A port followed by a path is not one.
+    r"(?<=://)[^/\s:@\"'<>]*:(?![$<{*])(?!\d{1,5}(?:[/?#\s]|$))[^\s\"'<>]+(?=@[\w.-])",
+    r"Authorization[\"']?[ \t]*:[ \t]*[\"']?Basic[ \t]+[A-Za-z0-9+/=]{8,}",
+    r"\btoken[\"']?[ \t]*[:=][ \t]*[\"']?(?=[A-Za-z_-]*\d)[\w-]{20,}",
+    r"(?<![A-Za-z])Bearer[ \t]+(?![a-z]+(?:-[a-z0-9]+)+(?![\w.~+/-]))(?=[\w.~+/-]*\d)[\w.~+/-]{20,}=*",
+    r"(?:api[_-]?key|secret[_-]?access[_-]?key|(?:client|app)[_-]?secret|(?:access|auth|api|refresh)[_-]?token|_(?:SECRET|TOKEN|PASSWORD|KEY)\b)[\"']?[ \t]*[:=][ \t]*[\"']?(?=[A-Za-z_+/=-]*\d)[\w+/=-]{12,}",
+    r"(?-i:(?<![A-Za-z0-9])[EG][A-HJ-NP-Z0-9]\d{7}(?![A-Za-z0-9]))",  # Chinese passport without a label
+    r"(?:密码|口令|password|passcode|passwd|\bPIN\b)[\"']?\s*(?:(?:[:：=]|是|为)\s*[「“\"'`]?(?![A-Za-z_]\w*(?:\.\w+)+[\[(]|[A-Za-z_]\w*\(\))[!-~]{4,}|is\s+[「“\"'`]?(?=[!-~]*[\d!@#$%^&*])[!-~]{4,})"]]
 CARD = re.compile(r"(?<![\d.])\d(?:[ -]?\d){12,18}(?![\d.])")
 
 
@@ -255,10 +266,20 @@ def is_card(number):
     return digits[-1:] and digits[-1] in (2, 3, 4, 5, 6) and (sum(digits[::2]) + sum(sum(divmod(2 * x, 10)) for x in digits[1::2])) % 10 == 0
 
 
+IBAN = re.compile(r"(?<![A-Z0-9])[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?(?![A-Z0-9])")
+
+
+def is_iban(number):
+    """A bank account number carries its own check digits."""
+    plain = number.replace(" ", "")
+    return 15 <= len(plain) <= 34 and int("".join(str(int(c, 36)) for c in plain[4:] + plain[:4])) % 97 == 1
+
+
 def without_numbers(text):
     """The text with passwords and the numbers of documents and cards covered. The user wants none of them kept here."""
     for p in NUMBERS:
         text = p.sub("***", text)
+    text = IBAN.sub(lambda m: "***" if is_iban(m.group()) else m.group(), text)
     return CARD.sub(lambda m: "***" if is_card(m.group()) else m.group(), av.masked(text))
 
 
@@ -440,18 +461,24 @@ def main():
     parser.add_argument("command", choices=["suggest", "unsorted", "sort", "check"])
     parser.add_argument("--source", help=L("where it comes from, such as the name of your tool", "来源，例如你的工具名"))
     parser.add_argument("--file")
+    parser.add_argument("--include-private", action="store_true", help=L("also print entries kept on this computer; whatever is printed reaches the AI running this", "连“只留本机”的条目一起打印；打印出来的内容会到运行它的 AI 那里"))
     args = parser.parse_args()
     if args.command in ("suggest", "sort") and not args.file or args.command == "suggest" and not args.source:
         parser.error(L("suggest needs --source and --file; sort needs --file", "suggest 需要 --source 和 --file，sort 需要 --file"))
     os.umask(0o077)
     try:
         if args.command == "unsorted":
-            for e in load()["entries"]:
-                if not e["chapter"]:
-                    print(e["id"], " ".join(e["text"].split()), sep="\t")
+            waiting = [e for e in load()["entries"] if not e["chapter"]]
+            shown = [e for e in waiting if args.include_private or not e["local"]]
+            for e in shown:
+                print(e["id"], " ".join(e["text"].split()), sep="\t")
+            if left := len(waiting) - len(shown):
+                print(L(f"{left} entries are not printed: they are kept on this computer, as everything not sorted yet is. Printing them sends them to your AI service. Ask the user first, then add --include-private.", f"还有 {left} 条没有打印：它们是“只留本机”的（还没分类的默认如此）。打印出来就会发给你背后的 AI 服务。先问用户，同意后加 --include-private。"), file=sys.stderr)
             return 0
         if args.command == "check":
             for e, places in check():
+                if e["local"] and not args.include_private:
+                    continue
                 where = ", ".join(f"{day or '?'} {sid}" for day, sid in places[:3]) or L("not found in the user's messages", "在用户说过的话里没找到")
                 print(e["id"], e["quote"], where, sep="\t")
             return 0

@@ -49,7 +49,7 @@ class Languages(unittest.TestCase):
         self.assertEqual(av.collect(auto_backup=False)["errors"], [])
         self.assertIn("Saved. Category: Home; topic: Garden", av.save_note(NOTE)["message"])
         av.save_topic(PAGE, "codex", 0)
-        av.learn("Water at night", "always water the garden at night", "codex")
+        av.confirm_rule(av.learn("Water at night", "always water the garden at night", "codex")["id"], True)
         av.collect(auto_backup=False, rebuild=True)
         for name, text in self.files().items():
             self.assertIsNone(CHINESE.search(name + text), name)
@@ -127,7 +127,7 @@ class Languages(unittest.TestCase):
         self.page = f"---\n主题: 花园\n---\n\n## 现状\n\n{body}\n\n## 下一步\n\n买种子\n\n## 我的补充\n\n我记在 对话总结/{note}\n"
         av.save_topic(self.page, "codex", 0)
         av.save_topic(self.page, "codex", 1)
-        av.learn("晚上浇水", "always water the garden at night", "codex")
+        av.confirm_rule(av.learn("晚上浇水", "always water the garden at night", "codex")["id"], True)
         av.collect(auto_backup=False, rebuild=True)
         for x in av.OLDER_LAUNCHERS:
             p, text = av.older_launcher(x)
