@@ -150,6 +150,21 @@ python3 app/agentvault.py import-thread < thread-pages.json
 python3 app/agentvault.py resume '旅行计划'
 ```
 
+### 选择交给新 AI 多少背景
+
+| 级别 | 新 AI 能拿到什么 |
+| --- | --- |
+| short 简短 | 你的长期规则、现状和下一步 |
+| standard 标准（默认） | 规则、主题页和对话总结 |
+| full 完整 | 上面这些，加上聊天里你和 AI 的原话 |
+
+- **Codex、Claude Code 这类能运行命令的 agent**：直接说“带完整背景接着做某某事”，或运行 `resume '某某事' --detail short|standard|full`。接力资料总会带上“关于我”里已确认、且没有标“只留本机”的内容。
+- **网页版 AI**：在网页的“复制给 AI”旁边选级别，或在 `3 Copy summaries for another AI` 里选（`recall '某某事' --detail full`）。“关于我”只有勾选（`--about-me`）才带上。
+- 因为太长没带上的内容会写明。不公开的主题不会混进复制内容，除非你直接用它的名字去取。设了不公开主题时，只有“完整”级别才带聊天原文，并会提醒你先看一遍：聊天里可能不提名字就谈到不公开的事。能识别出来的密码、密钥、证件号和卡号会被遮住；粘贴前请自己再看一眼。
+- Gemini 的本地连接和 Muse 这类文件夹副本能拿到规则，但拿不到“关于我”和聊天原文。
+- **第二个账号**如果用单独的文件夹（如 `CLAUDE_CONFIG_DIR`、`CODEX_HOME`），要把它加到 `config/config.json` 的 `sources` 里。发现有这样的文件夹没被采集时会提醒你。
+- **其他有全局指令文件的 agent**（如 Gemini CLI）：在 `config/config.json` 里加 `"extra_guidance": ["~/.gemini/GEMINI.md"]`，再运行 `python3 app/agentvault.py update-guidance`。
+
 ## 让 Gemini 读写知识库（Mac 版）
 
 `app/knowledge_mcp.py` 是一个连接程序，Gemini 需要时会自己启动它。它提供对话总结、主题页和你的长期规则，也能存入新的总结；不能修改或删除已有内容，聊天原文、草稿、手工笔记和配置都读不到。Gemini 读到的文字会发送给 Google。

@@ -313,7 +313,7 @@ class ArchiveIntegration(unittest.TestCase):
         self.assertIn("满是英文缩写", start.read_text())
         av.learn("回答只用平实的中文", "以后回答都用中文，不要用术语", "claude-code", replace="R1")
         self.assertNotIn("R1 回答用中文", start.read_text())
-        self.assertIn("2026", av.load_rules()[0]["retired"])
+        self.assertTrue(av.load_rules()[0]["retired"].startswith(str(av.dt.date.today().year)))
         av.save_topic("主题: 买车\n\n## 现状\n无\n\n## 下一步\n无", "codex", 0)
         with self.assertRaisesRegex(ValueError, "没有主题"):
             av.learn("价格写人民币", "价格要写人民币", "codex", topic="旅行")

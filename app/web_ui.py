@@ -615,11 +615,12 @@ def keyword(q):
             "thoughts": [t for t in own["thoughts"] if all(w in " ".join([t["text"], t["question"], t["matter"]]).casefold() for w in words)]}
 
 
-def bundle(topic):
-    text, _, skipped = av.recall_notes(topic)
+def bundle(topic, detail="standard", about=""):
+    warnings = []
+    text, _, skipped = av.recall_notes(topic, detail=detail, about=about == "1", warnings=warnings)
     if added := av.own_on(topic):
-        text += "\n\n==========\n\n" + added + "\n"
-    return {"text": text, "skipped": skipped}
+        text += "\n\n==========\n\n" + av.hide(added) + "\n"
+    return {"text": text, "skipped": skipped, "warnings": warnings}
 
 
 def waiting():
