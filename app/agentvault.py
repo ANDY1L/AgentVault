@@ -780,10 +780,12 @@ def db():
         PRIMARY KEY(session_id,seq));
       CREATE INDEX IF NOT EXISTS msg_role ON messages(role);
       CREATE INDEX IF NOT EXISTS msg_time ON messages(role,timestamp);
+      CREATE INDEX IF NOT EXISTS session_project ON sessions(project);
       CREATE TABLE IF NOT EXISTS candidates (
         id TEXT PRIMARY KEY, session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE,
         seq INTEGER, category TEXT, status TEXT, evidence TEXT, timestamp TEXT);
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY,value TEXT);
+      CREATE INDEX IF NOT EXISTS candidate_session ON candidates(session_id);
     """)
     have = {row[1] for row in c.execute("PRAGMA table_info(sessions)")}
     for name, kind in [("hidden", "TEXT DEFAULT ''"), ("parser", "INTEGER DEFAULT 0")]:
@@ -1343,9 +1345,21 @@ def require_collection(report):
         raise RuntimeError(L("Collection reported errors. Check STATUS.md before backing up.", "本轮采集有错误，请先查看 STATUS.md，修复后再备份。"))
 
 
+def remove_leftovers():
+    """Delete the working folders of a run that was killed; each can hold a copy of a large database.
+
+    Call only under lock(), which every user of these folders holds. The names are
+    tempfile's own, so the lock files and cloud_sync's run folders are never matched.
+    """
+    for p in (VAULT / ".tmp").glob("tmp*"):
+        if re.fullmatch(r"tmp[a-z0-9_]{8}", p.name) and p.is_dir() and not p.is_symlink():
+            shutil.rmtree(p, ignore_errors=True)
+
+
 def collect(force=False, rebuild=False, auto_backup=True, databases=False):
     cfg, began, seen = config(), time.monotonic(), {}  # this clock stands still while the computer sleeps
     (VAULT / ".tmp").mkdir(exist_ok=True)
+    remove_leftovers()
     (VAULT / "raw/objects").mkdir(parents=True, exist_ok=True)
     catalogue_path = VAULT / "raw/catalogue.json"
     catalogue = load_catalogue()
