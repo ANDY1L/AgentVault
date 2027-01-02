@@ -163,6 +163,15 @@ python3 app/agentvault.py import-thread < thread-pages.json
 
 This requires the same computer, macOS user, and configuration folders. If any of those change, update the sources in `config/config.json` and enable collection again. It does not restore chats to a new account's sidebar or move subscriptions, credentials, or cloud permissions. Whether a model follows the entry point also depends on its tool settings and permissions. If it does not, ask it to read `START-HERE.md` in this folder.
 
+### Choose what to read
+
+Say "read from my knowledge base" and the agent first shows the areas (such as travel or work), with "everything" as one choice. Nothing is read until you pick. You can narrow it to a topic and to single sections of its page. This keeps your usage down. If you already name the matter, it reads that one without asking.
+
+- `python3 app/agentvault.py menu` lists areas and topic names, and `menu 'area'` lists that area's sections and sizes.
+- `python3 app/agentvault.py read --topic 'topic' --part 'Next steps'` prints only that. `--area` takes a whole area, `--all` every topic page, and `--summaries` adds conversation summaries.
+- `python3 app/agentvault.py area --topic 'topic' --set 'area'` moves a topic. Without this, a topic gets the category of its summaries.
+- Gemini gets the same two steps. A topic you keep from it is not even named.
+
 ### Choose how much background to hand over
 
 | Level | What the new AI gets |

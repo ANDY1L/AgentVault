@@ -48,14 +48,14 @@ class PrivacyReview(unittest.TestCase):
     def test_outside_apps_get_no_passwords_or_numbers(self):
         av.save_note(NOTE.format("Errands", "Trip", "wifi password Hunter2xyz! passport E12345678"))
         av.save_topic("Topic: Errands\n\n" + BODY.format("card 4111 1111 1111 1111"), "codex", 0)
-        shown = [knowledge_mcp.list_topics(), knowledge_mcp.search_knowledge("errands"), *av.shared_files().values()]
+        shown = [knowledge_mcp.list_topics("all"), knowledge_mcp.search_knowledge("errands"), *av.shared_files().values()]
         shown += [knowledge_mcp.read_document(d["id"]) for d in knowledge_mcp.documents()]
         for part in ["Hunter2xyz", "E12345678", "4111 1111"]:
             self.assertNotIn(part, "\n".join(shown))
 
     def test_covered_ids_can_still_be_read(self):
         av.save_topic("Topic: card 4111 1111 1111 1111\n\n" + BODY.format("x"), "codex", 0)
-        listed = knowledge_mcp.list_topics()
+        listed = knowledge_mcp.list_topics("all")
         self.assertNotIn("4111 1111", listed)
         shown = next(line.split("ID: ")[1] for line in listed.splitlines() if "ID: " in line)
         self.assertIn("Current state", knowledge_mcp.read_document(shown))

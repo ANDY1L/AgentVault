@@ -403,7 +403,7 @@ class ArchiveIntegration(unittest.TestCase):
         av.save_topic("主题: 存储\n\n## 现状\n甲\n\n## 下一步\n乙", "codex", 0)
         start = (self.vault / "START-HERE.md").read_text()
         self.assertIn("resume '关键词'", start)
-        self.assertIn("[存储]", start)
+        self.assertIn("：存储", start)
 
     def test_resume_survives_failed_refresh(self):
         self.seed()

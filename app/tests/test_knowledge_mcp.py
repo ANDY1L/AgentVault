@@ -42,7 +42,7 @@ class KnowledgeServer(unittest.TestCase):
         return r["content"][0]["text"], r.get("isError", False)
 
     def test_finds_reads_in_parts_and_masks_keys(self):
-        listing, _ = self.call("list_topics")
+        listing, _ = self.call("list_topics", area="all")
         for text in ["写日期", "总结/买自行车.md", "主题页/图书证.md"]:
             self.assertIn(text, listing)
         self.assertIn("总结/买自行车.md", self.call("search_knowledge", query="折叠款 model")[0])
@@ -59,7 +59,7 @@ class KnowledgeServer(unittest.TestCase):
 
     def test_nothing_else_is_reachable_and_nothing_is_written(self):
         before = {p: p.read_bytes() for p in self.vault.rglob("*") if p.is_file()}
-        self.assertNotIn("机密", self.call("list_topics")[0])
+        self.assertNotIn("机密", self.call("list_topics", area="all")[0])
         self.assertIn("没有找到", self.call("search_knowledge", query="机密")[0])
         for path in ["../config/config.json", "总结/../../config/config.json", "总结/链接.md", "总结/总结提示词.md", "主题页/历史版本/旧.md", "草稿/关于我.md", str(self.vault / "config/config.json")]:
             text, failed = self.call("read_document", id=path)
@@ -91,7 +91,7 @@ class KnowledgeServer(unittest.TestCase):
         self.addCleanup(mcp.av.shutil.rmtree, copy, True)
         config = self.vault / "config/config.json"
         mcp.av.write_json(config, {"language": "zh", "shared_copy_folder": str(copy)})
-        everything = lambda: "\n".join([self.call("list_topics")[0], self.call("summary_format")[0], *(self.call("search_knowledge", query=q)[0] for q in ["图书证办理", "表格交了", "不能外传甲", "不能外传乙"])])
+        everything = lambda: "\n".join([self.call("list_topics", area="all")[0], self.call("summary_format")[0], *(self.call("search_knowledge", query=q)[0] for q in ["图书证办理", "表格交了", "不能外传甲", "不能外传乙"])])
         copied = lambda: "\n".join(p.name + p.read_text() for p in copy.glob("*.md"))
         self.assertEqual(mcp.av.share_copies(), [])
         originals = {p: p.read_bytes() for folder in ["对话总结", "knowledge"] for p in (self.vault / folder).rglob("*") if p.is_file() and not p.is_symlink()}
@@ -100,7 +100,7 @@ class KnowledgeServer(unittest.TestCase):
                 self.assertIn(secret, text)
 
         self.assertIn("没有删除", mcp.av.keep_private("图书证办理")["message"])
-        for text in [self.call("list_topics")[0], self.call("summary_format")[0], copied()]:
+        for text in [self.call("list_topics", area="all")[0], self.call("summary_format")[0], copied()]:
             for secret in ["按别名归入", "合并进来的", "表格交了", "图书证", "借书", "办证旧名", "证件", "不能外传"]:
                 self.assertNotIn(secret, text)
             self.assertIn("散步", text)
@@ -114,14 +114,14 @@ class KnowledgeServer(unittest.TestCase):
         # Hiding one topic by name does not hide a page that only lists that name as an alias.
         mcp.av.keep_private("图书证办理", undo=True)
         mcp.av.keep_private("借书资格")
-        self.assertIn("主题页/图书证.md", self.call("list_topics")[0])
+        self.assertIn("主题页/图书证.md", self.call("list_topics", area="all")[0])
         self.assertTrue(self.call("read_document", id="总结/借书一.md")[1])
         with self.assertRaises(ValueError):
             mcp.av.keep_private("没有这个")
         # A mistake in the list must not open everything.
         for damaged in ['"图书证办理"', "{", "[1]"]:
             (self.vault / mcp.av.PRIVATE).write_text(damaged)
-            self.assertTrue(self.call("list_topics")[1], damaged)
+            self.assertTrue(self.call("list_topics", area="all")[1], damaged)
 
     def notes(self, **notes):
         for name, (topic, body) in notes.items():

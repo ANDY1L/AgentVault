@@ -150,6 +150,15 @@ python3 app/agentvault.py import-thread < thread-pages.json
 python3 app/agentvault.py resume '旅行计划'
 ```
 
+### 读取前先选读哪一块
+
+对 agent 说“从知识库读取”，它会先列出大类（如旅行、求职），并带一个“全部”选项；你选好之前不读任何内容。还可以再缩小到某个主题、某页里的某几个小节，这样省额度。如果你已经说出是哪件事，它直接读那一项。
+
+- `python3 app/agentvault.py menu` 列出大类和主题名；`menu '大类'` 列出这一类各页的小节和字数。
+- `python3 app/agentvault.py read --topic '主题' --part '下一步'` 只输出这一部分。`--area` 读整个大类，`--all` 读全部主题页，`--summaries` 连同对话总结。
+- `python3 app/agentvault.py area --topic '主题' --set '大类'` 把主题换到别的大类。没设过的主题沿用它的总结类别。
+- Gemini 也是先选再读；不给它读的主题，连名字都不会列出。
+
 ### 选择交给新 AI 多少背景
 
 | 级别 | 新 AI 能拿到什么 |
