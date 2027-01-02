@@ -42,6 +42,32 @@ class Robustness(unittest.TestCase):
     def collect(self, **options):
         return av.collect(auto_backup=False, **options)
 
+    # Killed runs
+
+    def test_the_next_run_removes_what_a_killed_run_left_behind(self):
+        tmp = self.vault / ".tmp"
+        with tempfile.TemporaryDirectory(dir=tmp) as real:
+            left = Path(real).name
+        (tmp / left).mkdir()
+        (tmp / left / "snapshot.sqlite").write_bytes(b"x" * 100)
+        # A cloud sync run waits between its steps without the lock, and lock files are in use.
+        keep = [tmp / ("a" * 32), tmp / "tmp-by-hand"]
+        for p in keep:
+            p.mkdir()
+        (tmp / "notes.lock").touch()
+        self.collect()
+        self.assertFalse((tmp / left).exists())
+        self.assertTrue(all(p.exists() for p in [*keep, tmp / "notes.lock"]))
+
+    def test_the_knowledge_pages_do_not_scan_every_entry_for_each_project(self):
+        self.say("a", "hello")
+        self.collect()
+        conn = av.db()
+        self.addCleanup(conn.close)
+        plan = " ".join(row[-1] for row in conn.execute("EXPLAIN QUERY PLAN SELECT c.*,s.transcript,s.tool FROM candidates c JOIN sessions s ON c.session_id=s.id WHERE s.project=? AND ifnull(s.hidden,'')='' ORDER BY c.timestamp DESC,c.seq DESC", ("/p",)))
+        self.assertIn("session_project", plan)
+        self.assertIn("candidate_session", plan)
+
     # Backup
 
     def test_stray_files_among_the_objects_do_not_spoil_a_backup(self):
